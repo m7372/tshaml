@@ -259,7 +259,7 @@ public final class A2 {
         return out;
     }
 
-    /** صفحة عمل ترفيه: روابط تشغيل مباشرة + روابط مشغّلات/مشاهدة (حلقات). */
+    /** صفحة عمل ترفيه: كل قيم الروابط (متعددة لكل مفتاح) + حلقات من روابط eps. */
     public static JSONObject entDetail(String html) throws Exception {
         JSONObject out = new JSONObject();
         Matcher tm = Pattern.compile("<div class=\"box\"><div style=\"[^\"]*\">(.*?)</div>", Pattern.DOTALL).matcher(html);
@@ -267,25 +267,51 @@ public final class A2 {
         JSONArray direct = new JSONArray();
         JSONArray watch = new JSONArray();
         String pageUrl = "";
-        Matcher kv = KV.matcher(html);
-        while (kv.find()) {
-            String k = stripTags(kv.group(1));
-            String v = unescape(kv.group(2));
-            if (k.contains("روابط التشغيل المباشرة")) {
-                for (String[] pr : expandUrl(v)) direct.put(pr[0]);
-                if (expandUrl(v).isEmpty() && !v.isEmpty()) direct.put(v);
-            } else if (k.contains("روابط مشغّلات") || k.contains("مشاهدة")) {
-                for (String line : v.split("[\\r\\n]+")) {
+        // تسلسلي: كل مفتاح k يتبعه عدة قيم v/code (حلقات/مشغلات متعددة)
+        Matcher seq = Pattern.compile("<span class=\"k\">(.*?)</span>|<code>(.*?)</code>", Pattern.DOTALL).matcher(html);
+        String curKey = "";
+        while (seq.find()) {
+            if (seq.group(1) != null) { curKey = stripTags(seq.group(1)); continue; }
+            String v = unescape(seq.group(2));
+            if (v.isEmpty()) continue;
+            if (curKey.contains("روابط التشغيل المباشرة")) {
+                java.util.List<String[]> parts = expandUrl(v);
+                if (parts.isEmpty() && v.startsWith("http")) direct.put(v);
+                for (String[] pr : parts) direct.put(pr[0]);
+            } else if (curKey.contains("روابط مشغّلات") || curKey.contains("مشاهدة")) {
+                for (String line : v.split("[\\r\\n\\s]+")) {
                     line = line.trim();
                     if (line.startsWith("http")) watch.put(line);
                 }
-                if (watch.length() == 0 && v.startsWith("http")) watch.put(v);
-            }
-            else if (k.contains("صفحة العمل")) pageUrl = v;
+            } else if (curKey.contains("صفحة العمل")) pageUrl = v;
         }
         out.put("direct", direct);
         out.put("watch", watch);
         out.put("page", pageUrl);
+        // مرجع البث: أصل صفحة العمل (ماي سيد يرد 403 على mp4 بدون Referer)
+        String referer = "";
+        try {
+            java.net.URI u = new java.net.URI(pageUrl);
+            if (u.getHost() != null) referer = u.getScheme() + "://" + u.getHost() + "/";
+        } catch (Exception ignored) { }
+        out.put("referer", referer);
+        // حلقات مستخرجة من روابط المشاهدة epsN
+        JSONArray episodes = new JSONArray();
+        java.util.TreeMap<Integer, String> byEp = new java.util.TreeMap<>();
+        for (int i = 0; i < watch.length(); i++) {
+            String w = watch.optString(i);
+            Matcher em = Pattern.compile("eps?(\\d+)").matcher(w);
+            if (em.find()) byEp.put(Integer.parseInt(em.group(1)), w);
+        }
+        for (java.util.Map.Entry<Integer, String> e : byEp.entrySet()) {
+            JSONObject ep = new JSONObject();
+            ep.put("n", e.getKey());
+            ep.put("label", "الحلقة " + e.getKey());
+            ep.put("url", e.getValue());
+            ep.put("direct", false);
+            episodes.put(ep);
+        }
+        out.put("episodes", episodes);
         return out;
     }
 }

@@ -13,8 +13,8 @@ import java.util.regex.Pattern;
 public final class Core {
     public static final String VHOST = "app.amirishamel.local";
     public static final String APP_NAME = "الأميري شامل";
-    public static final String APP_VERSION = "1.1.3";
-    public static final int APP_VERSION_CODE = 5;
+    public static final String APP_VERSION = "1.1.4";
+    public static final int APP_VERSION_CODE = 6;
     public static final String DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36";
 
     private static final Pattern URI_ATTR = Pattern.compile("URI=\"([^\"]*)\"");

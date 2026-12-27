@@ -243,8 +243,64 @@ public class Engine {
         }
         String html = A2.page("t=" + t + "&s=" + s + "&u=" + Api.enc(uu), "1".equals(q(u, "force")));
         JSONObject o = A2.entDetail(html);
+        // هيدرز البث المباشر: Referer من أصل صفحة العمل (بدونه mp4 ماي سيد = 403)
+        JSONObject headers = new JSONObject();
+        headers.put("User-Agent", Api.BROWSER_UA);
+        String ref = o.optString("referer", "");
+        if (!ref.isEmpty()) headers.put("Referer", ref);
+        o.put("h", Core.b64Url(headers.toString()));
+        // حلقات كاملة من صفحة العمل الأصلية للمسلسلات
+        if ("series".equals(t)) {
+            try {
+                JSONArray eps = sourceEpisodes(o.optString("page", ""), o.optString("title", ""));
+                if (eps.length() > o.optJSONArray("episodes").length()) o.put("episodes", eps);
+            } catch (Exception ignored) { }
+        }
         o.put("ok", true);
         return o;
+    }
+
+
+    /** حلقات مسلسل من صفحة العمل الأصلية: روابط epsN تحمل اسم العمل في المسار. */
+    private JSONArray sourceEpisodes(String pageUrl, String title) throws Exception {
+        JSONArray out = new JSONArray();
+        if (pageUrl == null || pageUrl.isEmpty()) return out;
+        java.util.Map<String, String> h = new java.util.HashMap<>();
+        h.put("User-Agent", Api.BROWSER_UA);
+        String html = Api.fetch(pageUrl, h);
+        // رموز اسم العمل: كلمات عربية/إنجليزية بدون مسلسل/الموسم/أرقام
+        java.util.List<String> tokens = new java.util.ArrayList<>();
+        for (String w : title.replaceAll("[^\\p{L}\\s]", " ").split("\\s+")) {
+            if (w.length() > 1 && !w.equals("مسلسل") && !w.equals("الموسم")
+                    && !w.equals("الأول") && !w.equals("الاول") && !w.equals("الثاني")
+                    && !w.equals("الثالث") && !w.equals("الرابع") && !w.equals("الخامس")) tokens.add(w);
+        }
+        java.util.TreeMap<Integer, String> byEp = new java.util.TreeMap<>();
+        java.util.regex.Matcher am = java.util.regex.Pattern
+                .compile("<a[^>]+href=\"([^\"]+)\"", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html);
+        while (am.find()) {
+            String href = A2.unescape(am.group(1));
+            String dec;
+            try { dec = java.net.URLDecoder.decode(href, "UTF-8"); } catch (Exception e) { dec = href; }
+            java.util.regex.Matcher em = java.util.regex.Pattern.compile("eps(\\d+)").matcher(dec);
+            if (!em.find()) continue;
+            boolean match = tokens.isEmpty();
+            for (String tok : tokens) if (dec.contains(tok)) { match = true; break; }
+            if (!match) continue;
+            int n = Integer.parseInt(em.group(1));
+            if (n < 1 || n > 500) continue;
+            String abs = href.startsWith("http") ? href : Core.resolve(pageUrl, href);
+            if (!byEp.containsKey(n)) byEp.put(n, abs);
+        }
+        for (java.util.Map.Entry<Integer, String> e : byEp.entrySet()) {
+            JSONObject ep = new JSONObject();
+            ep.put("n", e.getKey());
+            ep.put("label", "الحلقة " + e.getKey());
+            ep.put("url", e.getValue());
+            ep.put("direct", false);
+            out.put(ep);
+        }
+        return out;
     }
 
     private JSONObject apiResolveUrl(Uri u) throws Exception {

@@ -106,7 +106,9 @@ function playChannel(it,groupItems){playerMsg("جاري جلب سيرفرات "+
       groupItems:groupItems||[],groupTitle:it.cat?it.cat.title:""});});}
 
 /* ---------- entertainment: A2 servers + ostora ent categories ---------- */
-var entLoaded=false,entSource="all",entType="all",entItems=[],ostoraCats=null,ostoraCatSel="all";
+var entLoaded=false,entSource="all",entType="all",entItems=[],ostoraCats=null,ostoraCatSel="all",entGen=0;
+var OSTORA_KIND={"18":"series","31":"series","28":"series","21":"series","30":"series","6":"series","19":"movies","20":"movies","24":"movies","23":"plays"};
+function titleKind(title){title=String(title||"").trim();if(/^فيلم|^مشاهدة فيلم/.test(title))return "movies";if(/^مسلسل/.test(title))return "series";if(/^مسرحية/.test(title))return "plays";return ""}
 var ENT_TYPES=[["all","الكل"],["movies","أفلام"],["series","مسلسلات"],["plays","مسرحيات"]];
 function loadEnt(forceRecent){entLoaded=true;buildEntSources();buildEntTypes();fetchEnt(forceRecent)}
 function buildEntSources(){var all=[["all","شامل"]].concat(SERVERS).concat([["ostora","الأسطورة"]]),h="";
@@ -116,8 +118,8 @@ function buildEntSources(){var all=[["all","شامل"]].concat(SERVERS).concat([
 function buildEntTypes(){var h="";
   ENT_TYPES.forEach(function(t){h+='<button class="chip focusable'+(entType===t[0]?" on":"")+'" data-t="'+t[0]+'">'+esc(t[1])+'</button>'});
   $("entTypes").innerHTML=h;var bs=$("entTypes").querySelectorAll(".chip");
-  for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){entType=b.dataset.t;buildEntTypes();fetchEnt(false)}})(bs[i]);}
-function fetchEnt(force){entItems=[];$("entGrid").innerHTML="";$("entStatus").textContent="جاري التحميل من A2...";
+  for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){entType=b.dataset.t;ostoraCatSel="all";buildEntTypes();fetchEnt(false)}})(bs[i]);}
+function fetchEnt(force){var gen=++entGen;entItems=[];$("entGrid").innerHTML="";$("entStatus").textContent="جاري التحميل من A2...";
   var jobs=[];
   if(entType!=="plays"){
     var types=entType==="all"?["movies","series"]:[entType];
@@ -130,12 +132,13 @@ function fetchEnt(force){entItems=[];$("entGrid").innerHTML="";$("entStatus").te
   jobs.forEach(function(job,ji){
     if(job.kind==="srv"){
       xhrJson("/api/a2/ent?t="+job.t+"&s="+job.s+(force?"&force=1":""),function(e,d){
-        got[ji]=((d&&d.items)||[]).map(function(it){return{title:it.title,poster:it.img||"",u:it.u||"",
+        got[ji]=((d&&d.items)||[]).filter(function(it){var k=titleKind(it.title);return !k||k===job.t})
+          .map(function(it){return{title:it.title,poster:it.img||"",u:it.u||"",kind:job.t,
           t:job.t,s:job.s,src:srvName(job.s)+(job.t==="movies"?" · أفلام":" · مسلسلات")}});
-        if(--pending===0)finishEnt(got,force);});
+        if(--pending===0&&gen===entGen)finishEnt(got,force);});
     }else{
       fetchOstoraEnt(force,function(items){got[ji]=items;
-        if(--pending===0)finishEnt(got,force);});
+        if(--pending===0&&gen===entGen)finishEnt(got,force);});
     }});}
 function finishEnt(got,force){entItems=[];got.forEach(function(g){entItems=entItems.concat(g||[])});
   var q=$("entSearch").value.trim().toLowerCase();
@@ -154,14 +157,12 @@ function fetchOstoraEnt(force,cb){
     var allCats=(d&&d.cats)||[];buildOstoraCats(allCats);
     var cats=allCats;
     if(ostoraCatSel!=="all")cats=cats.filter(function(c){return String(c.c)===ostoraCatSel});
-    if(entType==="movies")cats=cats.filter(function(c){return /أفلام|افلام/.test(c.title)});
-    else if(entType==="series")cats=cats.filter(function(c){return /مسلسلات/.test(c.title)});
-    else if(entType==="plays")cats=cats.filter(function(c){return /مسرحيات/.test(c.title)});
+    if(entType!=="all")cats=cats.filter(function(c){return OSTORA_KIND[String(c.c)]===entType});
     if(!cats.length){cb([]);return}
     var pending=cats.length,got=[];
     cats.forEach(function(c,ci){
       xhrJson("/api/a2/items?p=ostora&c="+encodeURIComponent(c.c||"")+(force?"&force=1":""),function(e2,d2){
-        got[ci]=((d2&&d2.items)||[]).map(function(it){return{title:it.title,poster:it.img||"",
+        got[ci]=((d2&&d2.items)||[]).map(function(it){return{title:it.title,poster:it.img||"",kind:OSTORA_KIND[String(c.c)]||"",
           ostora:true,pkg:"ostora",c:it.c,sub:it.sub,ch:it.ch,cat:c,src:"الأسطورة · "+c.title}});
         if(--pending===0){var out=[];got.forEach(function(g){out=out.concat(g||[])});cb(out)}});});});}
 function renderEnt(){var h="";
@@ -185,24 +186,33 @@ function openDetail(it){if(!it)return;detailItem=it;
   $("detail").classList.remove("hidden");
   if(it.ostora){openOstoraDetail(it);return}
   xhrJson("/api/a2/ent/detail?t="+it.t+"&s="+it.s+"&u="+encodeURIComponent(it.u||""),function(e,d){
-    var servers=[];
-    ((d&&d.direct)||[]).forEach(function(u,i){servers.push({label:"تشغيل مباشر "+(i+1),url:u,direct:true})});
-    ((d&&d.watch)||[]).forEach(function(u,i){servers.push({label:"مشغّل / حلقة "+(i+1),url:u,direct:false})});
-    if(!servers.length){$("detailServers").innerHTML='<span class="muted">لا توجد روابط تشغيل لهذا العمل في A2 حاليًا</span>';return}
+    var servers=[],hh=(d&&d.h)||"",ref=(d&&d.referer)||"";
+    ((d&&d.direct)||[]).forEach(function(u,i){servers.push({label:"تشغيل مباشر "+(i+1),url:u,direct:true,h:hh,referer:ref})});
+    ((d&&d.watch)||[]).forEach(function(u,i){
+      var m=/eps?(\d+)/.exec(u);
+      servers.push({label:m?("مشغّل الحلقة "+m[1]):("مشغّل "+(i+1)),url:u,direct:false,referer:ref})});
+    if(!servers.length){$("detailServers").innerHTML='<span class="muted">لا توجد روابط تشغيل لهذا العمل في A2 حاليًا</span>';}
     detailItem._servers=servers;
     $("detailServers").innerHTML=servers.map(function(s,i){return '<button class="focusable" data-sv="'+i+'">▶ '+esc(s.label)+'</button>'}).join("");
     var bs=$("detailServers").querySelectorAll("button");
     for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){playEntServer(it,servers,parseInt(b.dataset.sv,10))}})(bs[i]);
-    var eps=servers.filter(function(s){return !s.direct});
-    if(eps.length>1)$("detailEpisodes").innerHTML='<span class="muted">روابط المشغّلات أعلاه تشمل الحلقات المتاحة لهذا العمل</span>';});}
+    var eps=(d&&d.episodes)||[];
+    if(eps.length){
+      var epServers=eps.map(function(ep){return{label:ep.label,url:ep.url,direct:false,referer:ref}});
+      detailItem._episodes=epServers;
+      $("detailEpisodes").innerHTML=epServers.map(function(s,i){return '<button class="focusable" data-ep="'+i+'">'+esc(s.label)+'</button>'}).join("");
+      var eb=$("detailEpisodes").querySelectorAll("button");
+      for(var j=0;j<eb.length;j++)(function(b){b.onclick=function(){playEntServer(it,epServers,parseInt(b.dataset.ep,10))}})(eb[j]);
+    }else $("detailEpisodes").innerHTML='<span class="muted">لا توجد حلقات منفصلة لهذا العمل</span>';});}
 function openOstoraDetail(it){
   if(it.ch==null&&it.sub!=null){
     xhrJson("/api/a2/items?p=ostora&c="+encodeURIComponent(it.c||"")+"&sub="+encodeURIComponent(it.sub),function(e,d){
       var items=((d&&d.items)||[]).map(function(x){return{title:x.title,poster:x.img||"",ostora:true,
         pkg:"ostora",c:x.c,sub:x.sub,ch:x.ch,cat:it.cat,src:it.src}});
       if(!items.length){$("detailServers").innerHTML='<span class="muted">لا توجد عناصر هنا حاليًا</span>';return}
-      $("detailServers").innerHTML=items.map(function(x,i){return '<button class="focusable" data-ep="'+i+'">'+esc(x.title)+'</button>'}).join("");
-      var bs=$("detailServers").querySelectorAll("button");
+      $("detailServers").innerHTML='<span class="muted">اختر حلقة من الأسفل</span>';
+      $("detailEpisodes").innerHTML=items.map(function(x,i){return '<button class="focusable" data-ep="'+i+'">'+esc(x.title)+'</button>'}).join("");
+      var bs=$("detailEpisodes").querySelectorAll("button");
       for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){openDetail(items[parseInt(b.dataset.ep,10)])}})(bs[i]);});
     return;}
   var url="/api/a2/channel?p=ostora&c="+encodeURIComponent(it.c||"")+
@@ -232,14 +242,16 @@ function playServerAt(o){var sv=o.servers||[],s=sv[o.idx];if(!s)return;
     if(e||!d||!d.ok||!d.url){next();return}
     openPlayer({title:o.title,url:d.url,h:d.h||"",kind:o.kind,item:o.item,servers:sv,
       serverIndex:o.idx,groupItems:o.groupItems,groupTitle:o.groupTitle,onFail:next});});}
-function playEntServer(it,servers,idx){var s=servers[idx];
-  if(s.direct){$("detail").classList.add("hidden");
-    openPlayer({title:it.title,url:s.url,h:"",kind:"ent",item:it,servers:servers,serverIndex:idx});return}
-  playerMsg("جاري استخراج البث...");
-  xhrJson("/api/resolve-url?url="+encodeURIComponent(s.url),function(e,d){
-    if(e||!d||!d.ok){toast("تعذر استخراج البث، جرّب رابطًا آخر");hidePlayer();return}
-    $("detail").classList.add("hidden");
-    openPlayer({title:it.title,url:d.url,h:d.h,kind:"ent",item:it,servers:servers,serverIndex:idx});});}
+function playEntServer(it,servers,idx){var s=servers[idx];if(!s)return;
+  var next=function(){if(idx+1<servers.length){toast("تعذر هذا المصدر، أجرّب التالي...");playEntServer(it,servers,idx+1)}
+    else $("playerMsg").textContent="تعذر تشغيل كل المصادر، جرّب عملًا آخر"};
+  $("detail").classList.add("hidden");
+  if(s.direct||isDirectUrl(s.url)){
+    openPlayer({title:it.title+" · "+(s.label||""),url:s.url,h:s.h||"",kind:"ent",item:it,servers:servers,serverIndex:idx,onFail:next});return}
+  playerMsg("جاري استخراج البث من "+(s.label||"المصدر")+"...");
+  xhrJson("/api/resolve-url?url="+encodeURIComponent(s.url)+"&referer="+encodeURIComponent(s.referer||""),function(e,d){
+    if(e||!d||!d.ok||!d.url){next();return}
+    openPlayer({title:it.title+" · "+(s.label||""),url:d.url,h:d.h,kind:"ent",item:it,servers:servers,serverIndex:idx,onFail:next});});}
 var closeBtns=document.querySelectorAll("[data-close]");
 for(var i=0;i<closeBtns.length;i++)(function(b){b.onclick=function(){$(b.dataset.close).classList.add("hidden")}})(closeBtns[i]);
 
@@ -266,19 +278,19 @@ var video=$("video"),hls=null,dash=null,cur=null,stretchMode=0,hideTimer=null;
 function playerMsg(m){$("player").classList.remove("hidden");$("playerMsg").textContent=m||""}
 function hidePlayer(){stopPlayback();$("player").classList.add("hidden");$("pMenu").classList.add("hidden");
   if(window.Android&&Android.setImmersive)Android.setImmersive(false)}
-function stopPlayback(){if(hls){try{hls.destroy()}catch(e){}hls=null}
+function stopPlayback(){video.style.opacity="0";if(hls){try{hls.destroy()}catch(e){}hls=null}
   if(dash){try{dash.reset()}catch(e){}dash=null}
   try{video.pause();video.removeAttribute("src");video.load()}catch(e){}}
 function proxyUrl(url,h){return "/proxy?u="+encodeURIComponent(url)+"&h="+encodeURIComponent(h||"")}
 function setQualityBadge(t){$("playerQuality").textContent=t||""}
 function actualQuality(){if(video.videoHeight)setQualityBadge(video.videoHeight+"p")}
 video.addEventListener("resize",actualQuality);
-video.addEventListener("playing",function(){$("playerMsg").textContent="";actualQuality()});
+video.addEventListener("playing",function(){$("playerMsg").textContent="";video.style.opacity="1";actualQuality()});
 video.addEventListener("waiting",function(){$("playerMsg").textContent="جاري التحميل..."});
 video.addEventListener("timeupdate",function(){if(video.duration&&isFinite(video.duration)){
   $("pSeek").classList.remove("hidden");$("pSeek").value=Math.round(video.currentTime/video.duration*1000)}});
 $("pSeek").oninput=function(){if(video.duration)video.currentTime=$("pSeek").value/1000*video.duration};
-function openPlayer(opts){cur=opts;video.removeAttribute("poster");video.style.background="#000";$("player").classList.remove("hidden");$("pMenu").classList.add("hidden");
+function openPlayer(opts){cur=opts;video.removeAttribute("poster");video.style.background="#000";video.style.opacity="0";$("player").classList.remove("hidden");$("pMenu").classList.add("hidden");
   $("playerTitle").textContent=opts.title;setQualityBadge("");
   $("pEpisodes").classList.toggle("hidden",opts.kind!=="ent");
   if(window.Android&&Android.setImmersive)Android.setImmersive(true);
@@ -287,7 +299,7 @@ var loadTimer=null,netRetries=0;
 function armLoadTimeout(){clearTimeout(loadTimer);
   loadTimer=setTimeout(function(){if(video.paused||video.readyState<3){
     if(cur&&cur.onFail)cur.onFail();
-    else $("playerMsg").textContent="تعذر بدء البث، جرّب مصدرًا آخر"}},30000)}
+    else $("playerMsg").textContent="تعذر بدء البث، جرّب مصدرًا آخر"}},20000)}
 video.addEventListener("playing",function(){clearTimeout(loadTimer);netRetries=0});
 function startStream(url,h){stopPlayback();netRetries=0;playerMsg("جاري بدء البث بأقل جودة...");armLoadTimeout();
   var low=url.toLowerCase(),src=proxyUrl(url,h);
