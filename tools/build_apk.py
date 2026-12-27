@@ -18,8 +18,8 @@ KS_PASS = os.environ.get("TSHAML_KS_PASS", "amirishamel2026")
 KS_ALIAS = "amirishamel"
 APP_PACKAGE = "com.mh.amirishamel"
 APP_LABEL = "الأميري شامل"
-APP_VERSION = "1.1.4"
-APP_VERSION_CODE = 6
+APP_VERSION = "1.1.5"
+APP_VERSION_CODE = 7
 APK_NAME = "AmiriShamel"
 
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
@@ -166,7 +166,7 @@ def build_manifest():
         ("android", "targetSdkVersion", "int", 34),
     ])
     a.end("uses-sdk")
-    for perm in ("android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE", "android.permission.REQUEST_INSTALL_PACKAGES"):
+    for perm in ("android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE", "android.permission.REQUEST_INSTALL_PACKAGES", "android.permission.POST_NOTIFICATIONS"):
         a.start("uses-permission", [("android", "name", "str", perm)])
         a.end("uses-permission")
     a.start("uses-permission", [("android", "name", "str", "android.permission.WRITE_EXTERNAL_STORAGE"), ("android", "maxSdkVersion", "int", 28)])

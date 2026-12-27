@@ -263,6 +263,15 @@ public class MainActivity extends Activity {
 
     private void downloadUpdate(String url) {
         if (url == null || url.isEmpty()) { toast("رابط التحديث غير متوفر"); return; }
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            toast("اسمح أولًا بتثبيت التطبيقات من الأميري شامل، ثم اضغط تنزيل التحديث مرة ثانية");
+            try { startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))); }
+            catch (Exception e) { openExternal(url); }
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0) {
+            try { requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 7); } catch (Exception ignored) { }
+        }
         try {
             DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
@@ -272,13 +281,29 @@ public class MainActivity extends Activity {
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             req.setAllowedOverMetered(true);
             req.setAllowedOverRoaming(true);
-            try { req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "AmiriShamel.apk"); } catch (Exception ignored) { }
+            String fname = "AmiriShamel-update-" + System.currentTimeMillis() + ".apk";
+            try { req.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, fname); }
+            catch (Exception e) { try { req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fname); } catch (Exception ignored) { } }
             updateDownloadId = dm.enqueue(req);
+            getSharedPreferences("updates", MODE_PRIVATE).edit().putLong("download_id", updateDownloadId).apply();
             toast("بدأ تنزيل التحديث، تابع الإشعار بالأعلى");
         } catch (Exception e) {
             toast("تعذر بدء التنزيل، أفتح الرابط في المتصفح");
             openExternal(url);
         }
+    }
+
+    private void checkPendingUpdate() {
+        try {
+            long id = getSharedPreferences("updates", MODE_PRIVATE).getLong("download_id", -1);
+            if (id == -1) return;
+            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            Cursor c = dm.query(new DownloadManager.Query().setFilterById(id));
+            int status = -1;
+            if (c != null) { if (c.moveToFirst()) status = c.getInt(c.getColumnIndex(DownloadManager.COLUMN_STATUS)); c.close(); }
+            if (status == DownloadManager.STATUS_SUCCESSFUL) { updateDownloadId = id; onUpdateDownloaded(id); }
+            else if (status == DownloadManager.STATUS_FAILED) getSharedPreferences("updates", MODE_PRIVATE).edit().remove("download_id").apply();
+        } catch (Exception ignored) { }
     }
 
     private void onUpdateDownloaded(long id) {
@@ -287,7 +312,8 @@ public class MainActivity extends Activity {
             Cursor c = dm.query(new DownloadManager.Query().setFilterById(id));
             int status = -1;
             if (c != null) { if (c.moveToFirst()) status = c.getInt(c.getColumnIndex(DownloadManager.COLUMN_STATUS)); c.close(); }
-            if (status != DownloadManager.STATUS_SUCCESSFUL) { toast("فشل تنزيل التحديث، حاول مرة ثانية"); return; }
+            if (status != DownloadManager.STATUS_SUCCESSFUL) { getSharedPreferences("updates", MODE_PRIVATE).edit().remove("download_id").apply(); toast("فشل تنزيل التحديث، حاول مرة ثانية"); return; }
+            getSharedPreferences("updates", MODE_PRIVATE).edit().remove("download_id").apply();
             Uri uri = dm.getUriForDownloadedFile(id);
             if (uri == null) { toast("اكتمل التنزيل، افتحه من مجلد التنزيلات"); return; }
             if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
@@ -394,6 +420,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         try { if (web != null) web.onResume(); } catch (Exception ignored) { }
+        checkPendingUpdate();
     }
 
     @Override
