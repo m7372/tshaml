@@ -2,6 +2,13 @@ package com.mh.amirishamel;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
+import android.database.Cursor;
+import android.os.Environment;
+import android.provider.Settings;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -39,6 +46,8 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private ProgressBar progress;
     private View errorView;
+    private long updateDownloadId = -1;
+    private BroadcastReceiver downloadReceiver;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -91,6 +100,23 @@ public class MainActivity extends Activity {
         }
 
         web.addJavascriptInterface(new Bridge(), "Android");
+        web.setDownloadListener(new android.webkit.DownloadListener() {
+            public void onDownloadStart(String url, String ua, String cd, String mime, long len) {
+                if (url != null && url.toLowerCase(Locale.ROOT).contains(".apk")) downloadUpdate(url);
+                else openExternal(url);
+            }
+        });
+        downloadReceiver = new BroadcastReceiver() {
+            public void onReceive(Context ctx, Intent intent) {
+                long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                if (id == updateDownloadId && id != -1) onUpdateDownloaded(id);
+            }
+        };
+        try {
+            IntentFilter f = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloadReceiver, f, Context.RECEIVER_EXPORTED);
+            else registerReceiver(downloadReceiver, f);
+        } catch (Exception ignored) { }
 
         progress = new ProgressBar(this);
         progress.setIndeterminate(true);
@@ -235,6 +261,52 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void downloadUpdate(String url) {
+        if (url == null || url.isEmpty()) { toast("رابط التحديث غير متوفر"); return; }
+        try {
+            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+            req.setTitle("الأميري شامل — تحديث");
+            req.setDescription("جاري تنزيل التحديث");
+            req.setMimeType("application/vnd.android.package-archive");
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            req.setAllowedOverMetered(true);
+            req.setAllowedOverRoaming(true);
+            try { req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "AmiriShamel.apk"); } catch (Exception ignored) { }
+            updateDownloadId = dm.enqueue(req);
+            toast("بدأ تنزيل التحديث، تابع الإشعار بالأعلى");
+        } catch (Exception e) {
+            toast("تعذر بدء التنزيل، أفتح الرابط في المتصفح");
+            openExternal(url);
+        }
+    }
+
+    private void onUpdateDownloaded(long id) {
+        try {
+            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            Cursor c = dm.query(new DownloadManager.Query().setFilterById(id));
+            int status = -1;
+            if (c != null) { if (c.moveToFirst()) status = c.getInt(c.getColumnIndex(DownloadManager.COLUMN_STATUS)); c.close(); }
+            if (status != DownloadManager.STATUS_SUCCESSFUL) { toast("فشل تنزيل التحديث، حاول مرة ثانية"); return; }
+            Uri uri = dm.getUriForDownloadedFile(id);
+            if (uri == null) { toast("اكتمل التنزيل، افتحه من مجلد التنزيلات"); return; }
+            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                toast("اسمح بتثبيت التطبيقات من الأميري شامل ثم افتح الملف من التنزيلات");
+                try {
+                    Intent si = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
+                    startActivity(si);
+                } catch (Exception ignored) { }
+                return;
+            }
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(i);
+        } catch (Exception e) {
+            toast("اكتمل التنزيل، افتح AmiriShamel.apk من مجلد التنزيلات");
+        }
+    }
+
     private void toast(String msg) {
         try { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show(); } catch (Exception ignored) { }
     }
@@ -270,6 +342,13 @@ public class MainActivity extends Activity {
         public void openExternal(final String url) {
             runOnUiThread(new Runnable() {
                 public void run() { MainActivity.this.openExternal(url); }
+            });
+        }
+
+        @JavascriptInterface
+        public void downloadUpdate(final String url) {
+            runOnUiThread(new Runnable() {
+                public void run() { MainActivity.this.downloadUpdate(url); }
             });
         }
 
@@ -319,6 +398,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        try { if (downloadReceiver != null) unregisterReceiver(downloadReceiver); } catch (Exception ignored) { }
         try {
             if (web != null) {
                 web.stopLoading();

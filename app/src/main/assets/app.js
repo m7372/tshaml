@@ -233,7 +233,7 @@ function updatesHtml(d){if(!d)return '<span class="muted">تعذر جلب الت
 $("updatesBtn").onclick=function(){$("updates").classList.remove("hidden");
   $("updatesBody").innerHTML='<span class="muted">جاري الفحص...</span>';
   loadUpdates(true,function(d){$("updatesBody").innerHTML=updatesHtml(d);
-    var b=$("dlUpdate");if(b)b.onclick=function(){if(window.Android&&Android.openExternal)Android.openExternal(d.apkUrl);else window.open(d.apkUrl)}});};
+    var b=$("dlUpdate");if(b)b.onclick=function(){b.disabled=true;b.textContent="جاري تنزيل التحديث... تابع الإشعار بالأعلى";if(window.Android&&Android.downloadUpdate)Android.downloadUpdate(d.apkUrl);else if(window.Android&&Android.openExternal)Android.openExternal(d.apkUrl);else window.open(d.apkUrl)}});};
 loadUpdates(false,function(d){$("homeUpdates").innerHTML="<h3 style='margin-top:0'>التحديثات</h3>"+updatesHtml(d)});
 
 /* ---------- player (pure black, lowest quality first) ---------- */
