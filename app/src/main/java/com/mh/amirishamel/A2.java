@@ -162,6 +162,38 @@ public final class A2 {
         return m.find() ? stripTags(m.group(1)) : "";
     }
 
+
+    /** يفك صيغ روابط A2: بادئة 413<F>، وروابط متعددة مفصولة بـ ! وكل رابط معه <<R>>ريفيرر. */
+    public static java.util.List<String[]> expandUrl(String raw) {
+        java.util.List<String[]> out = new java.util.ArrayList<>();
+        if (raw == null) return out;
+        String v = raw.trim();
+        for (String seg : v.split("!(?=https?://)")) {
+            seg = seg.trim();
+            if (seg.isEmpty()) continue;
+            String ref = "";
+            int r = seg.indexOf("<<R>>");
+            if (r >= 0) { ref = seg.substring(r + 5).trim(); seg = seg.substring(0, r).trim(); }
+            seg = seg.replaceFirst("^\\d+<F>", "").trim();
+            if (seg.startsWith("//")) seg = "https:" + seg;
+            if (seg.startsWith("http://") || seg.startsWith("https://")) out.add(new String[]{seg, ref});
+        }
+        return out;
+    }
+
+    public static boolean isDirectStream(String u) {
+        String l = u.toLowerCase();
+        int q = l.indexOf('?'); if (q >= 0) l = l.substring(0, q);
+        return l.endsWith(".m3u8") || l.endsWith(".mpd") || l.endsWith(".mp4")
+                || l.endsWith(".ts") || l.endsWith("mono.json") || l.contains(".m3u8")
+                || l.contains(".mpd") || l.contains(".mp4");
+    }
+
+    private static String hostOf(String u) {
+        try { String h = new java.net.URI(u).getHost(); return h == null ? "" : h.replaceFirst("^www\\.", ""); }
+        catch (Exception e) { return ""; }
+    }
+
     private static final Pattern KV = Pattern.compile(
             "<span class=\"k\">(.*?)</span><div class=\"v\"[^>]*><code>(.*?)</code>", Pattern.DOTALL);
 
@@ -205,9 +237,22 @@ public final class A2 {
                     }
                 }
             }
-            if (!s.optString("url").isEmpty()) {
-                s.put("headers", headers);
-                servers.put(s);
+            String rawUrl = s.optString("url");
+            if (!rawUrl.isEmpty()) {
+                java.util.List<String[]> urlParts = expandUrl(rawUrl);
+                if (urlParts.isEmpty()) urlParts.add(new String[]{rawUrl, ""});
+                for (int pi = 0; pi < urlParts.size(); pi++) {
+                    JSONObject ps = new JSONObject(s.toString());
+                    JSONObject ph = new JSONObject(headers.toString());
+                    String pu = urlParts.get(pi)[0], pref = urlParts.get(pi)[1];
+                    if (!pref.isEmpty()) ph.put("Referer", pref);
+                    ps.put("url", pu);
+                    ps.put("referer", pref);
+                    ps.put("direct", isDirectStream(pu));
+                    if (urlParts.size() > 1) ps.put("label", s.optString("label") + " · " + hostOf(pu));
+                    ps.put("headers", ph);
+                    servers.put(ps);
+                }
             }
         }
         out.put("servers", servers);
@@ -226,8 +271,16 @@ public final class A2 {
         while (kv.find()) {
             String k = stripTags(kv.group(1));
             String v = unescape(kv.group(2));
-            if (k.contains("روابط التشغيل المباشرة")) direct.put(v);
-            else if (k.contains("روابط مشغّلات") || k.contains("مشاهدة")) watch.put(v);
+            if (k.contains("روابط التشغيل المباشرة")) {
+                for (String[] pr : expandUrl(v)) direct.put(pr[0]);
+                if (expandUrl(v).isEmpty() && !v.isEmpty()) direct.put(v);
+            } else if (k.contains("روابط مشغّلات") || k.contains("مشاهدة")) {
+                for (String line : v.split("[\\r\\n]+")) {
+                    line = line.trim();
+                    if (line.startsWith("http")) watch.put(line);
+                }
+                if (watch.length() == 0 && v.startsWith("http")) watch.put(v);
+            }
             else if (k.contains("صفحة العمل")) pageUrl = v;
         }
         out.put("direct", direct);

@@ -72,13 +72,54 @@ public final class Extractor {
 
     public static boolean isDirect(String u) {
         String l = u.toLowerCase();
-        return l.contains(".m3u8") || l.contains(".mp4") || l.contains(".mpd");
+        return l.contains(".m3u8") || l.contains(".mp4") || l.contains(".mpd")
+                || l.contains("mono.json") || l.matches(".*\\.ts(\\?.*)?$");
     }
 
     public static Resolved resolve(String url, String ua) throws Exception {
+        return resolve(url, ua, null);
+    }
+
+    public static Resolved resolve(String url, String ua, String referer) throws Exception {
+        if (url == null) return null;
+        url = url.trim().replaceFirst("^\\d+<F>", "");
+        int bang = url.indexOf("!http");
+        if (bang > 0) url = url.substring(0, bang);
+        int rr = url.indexOf("<<R>>");
+        if (rr > 0) {
+            if (referer == null || referer.isEmpty()) referer = url.substring(rr + 5).trim();
+            url = url.substring(0, rr).trim();
+        }
         if (url.startsWith("//")) url = "https:" + url;
-        if (isDirect(url)) return new Resolved(url, ua == null || ua.isEmpty() ? Api.BROWSER_UA : ua, null);
-        return fromPage(url, null, 0);
+        if (url.contains("mono.json")) url = url.replace("mono.json", "mono.m3u8");
+        String useUa = ua == null || ua.isEmpty() ? Api.BROWSER_UA : ua;
+        if (isDirect(url)) return new Resolved(url, useUa, referer);
+        Resolved v = vidaraApi(url, referer);
+        if (v != null) return v;
+        return fromPage(url, referer, 0);
+    }
+
+    /** vidara/vidaraa/byse*: POST /api/stream {filecode} -> streaming_url */
+    private static Resolved vidaraApi(String url, String referer) {
+        try {
+            URI uri = new URI(url);
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase();
+            if (!(host.contains("vidara") || host.startsWith("byse"))) return null;
+            String path = uri.getPath() == null ? "" : uri.getPath();
+            String code = path.substring(path.lastIndexOf('/') + 1);
+            if (code.isEmpty()) return null;
+            Map<String, String> h = new HashMap<>();
+            h.put("Referer", url);
+            h.put("Origin", uri.getScheme() + "://" + uri.getHost());
+            String body = Api.postJson(uri.getScheme() + "://" + uri.getHost() + "/api/stream",
+                    "{\"filecode\":\"" + code + "\",\"device\":\"desktop\",\"codecs\":[]}", h);
+            Matcher m = Pattern.compile("\"streaming_url\"\\s*:\\s*\"([^\"]+)\"").matcher(body);
+            if (m.find()) {
+                String su = m.group(1).replace("\\/", "/");
+                if (su.startsWith("http")) return new Resolved(su, Api.BROWSER_UA, url);
+            }
+        } catch (Exception ignored) {}
+        return null;
     }
 
     private static Resolved fromPage(String url, String parent, int depth) throws Exception {
@@ -95,11 +136,39 @@ public final class Extractor {
             catch (Exception ignored) {}
         }
         String all = text.toString().replace("\\/", "/");
+        // روابط مشفرة base64 داخل الصفحة
+        Matcher b64 = Pattern.compile("[A-Za-z0-9+/=]{60,}").matcher(all);
+        StringBuilder decoded = new StringBuilder();
+        while (b64.find()) {
+            try {
+                byte[] d = android.util.Base64.decode(b64.group(), android.util.Base64.DEFAULT);
+                String ds = new String(d, "UTF-8");
+                if (ds.contains("http")) decoded.append('\n').append(ds);
+            } catch (Exception ignored) {}
+        }
+        all = all + decoded.toString();
         Matcher f = M3U8.matcher(all);
-        if (f.find()) return new Resolved(f.group(), Api.BROWSER_UA, origin);
+        if (f.find()) return new Resolved(f.group(), Api.BROWSER_UA, url);
+        f = Pattern.compile("https?://[^\"'\\s\\\\<>]+?\\.mpd[^\"'\\s\\\\<>]*").matcher(all);
+        if (f.find()) return new Resolved(f.group(), Api.BROWSER_UA, url);
         f = MP4.matcher(all);
-        if (f.find()) return new Resolved(f.group(), Api.BROWSER_UA, origin);
-        if (depth < 2) {
+        if (f.find()) return new Resolved(f.group(), Api.BROWSER_UA, url);
+        // doodstream/playmogo: /pass_md5/<id>/<token>
+        Matcher pm = Pattern.compile("/pass_md5/([^\"'\\s]+)").matcher(all);
+        if (pm.find()) {
+            try {
+                Map<String, String> ph = new HashMap<>();
+                ph.put("User-Agent", Api.BROWSER_UA);
+                ph.put("Referer", url);
+                String base = Api.fetch(origin + "pass_md5/" + pm.group(1), ph).trim();
+                Matcher tm = Pattern.compile("token=([A-Za-z0-9]+)").matcher(all);
+                if (base.startsWith("http") && tm.find()) {
+                    return new Resolved(base + "?token=" + tm.group(1) + "&expiry=" + System.currentTimeMillis(),
+                            Api.BROWSER_UA, url);
+                }
+            } catch (Exception ignored) {}
+        }
+        if (depth < 3) {
             Matcher fr = IFRAME.matcher(html);
             while (fr.find()) {
                 String src = fr.group(1);

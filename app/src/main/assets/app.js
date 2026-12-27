@@ -102,9 +102,8 @@ function playChannel(it,groupItems){playerMsg("جاري جلب سيرفرات "+
     (it.sub!=null?"&sub="+encodeURIComponent(it.sub):"")+"&ch="+encodeURIComponent(it.ch||"");
   xhrJson(url,function(e,d){var sv=(d&&d.servers)||[];
     if(!sv.length){toast("لا توجد سيرفرات لهذه القناة حاليًا");hidePlayer();return}
-    /* يبدأ بأقل جودة: أول سيرفر مرتب تصاعديًا من A2 */
-    openPlayer({title:(d&&d.title)||it.title,url:sv[0].url,h:sv[0].h||"",kind:"live",
-      servers:sv,serverIndex:0,groupItems:groupItems||[],groupTitle:it.cat?it.cat.title:"",item:it});});}
+    playServerAt({title:(d&&d.title)||it.title,item:it,servers:sv,idx:0,kind:"live",
+      groupItems:groupItems||[],groupTitle:it.cat?it.cat.title:""});});}
 
 /* ---------- entertainment: A2 servers + ostora ent categories ---------- */
 var entLoaded=false,entSource="all",entType="all",entItems=[],ostoraCats=null,ostoraCatSel="all";
@@ -214,9 +213,25 @@ function openOstoraDetail(it){
     $("detailServers").innerHTML=sv.map(function(s,i){return '<button class="focusable" data-sv="'+i+'">▶ '+esc(s.label||("سيرفر "+(i+1)))+'</button>'}).join("");
     var bs=$("detailServers").querySelectorAll("button");
     for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){
-      var s=sv[parseInt(b.dataset.sv,10)];$("detail").classList.add("hidden");
-      openPlayer({title:it.title,url:s.url,h:s.h||"",kind:"ent",item:it,servers:sv,serverIndex:parseInt(b.dataset.sv,10)});
+      playServerAt({title:it.title,item:it,servers:sv,idx:parseInt(b.dataset.sv,10),kind:"ent"});
     }})(bs[i]);});}
+function isDirectUrl(u){var l=(u||"").toLowerCase();return l.indexOf(".m3u8")>=0||l.indexOf(".mpd")>=0||
+  l.indexOf(".mp4")>=0||l.indexOf("mono.json")>=0||/\.ts(\?|$)/.test(l)}
+function playServerAt(o){var sv=o.servers||[],s=sv[o.idx];if(!s)return;
+  var next=function(){if(o.idx+1<sv.length){toast("تعذر هذا المصدر، أجرّب التالي...");
+      playServerAt({title:o.title,item:o.item,servers:sv,idx:o.idx+1,kind:o.kind,
+        groupItems:o.groupItems,groupTitle:o.groupTitle});}
+    else $("playerMsg").textContent="تعذر تشغيل كل المصادر، جرّب عملًا آخر"};
+  $("detail").classList.add("hidden");
+  if(s.direct!==false&&isDirectUrl(s.url)){
+    openPlayer({title:o.title,url:s.url,h:s.h||"",kind:o.kind,item:o.item,servers:sv,
+      serverIndex:o.idx,groupItems:o.groupItems,groupTitle:o.groupTitle,onFail:next});return}
+  playerMsg("جاري استخراج البث من "+(s.label||"المصدر")+"...");
+  xhrJson("/api/resolve-url?url="+encodeURIComponent(s.url)+
+    "&referer="+encodeURIComponent(s.referer||""),function(e,d){
+    if(e||!d||!d.ok||!d.url){next();return}
+    openPlayer({title:o.title,url:d.url,h:d.h||"",kind:o.kind,item:o.item,servers:sv,
+      serverIndex:o.idx,groupItems:o.groupItems,groupTitle:o.groupTitle,onFail:next});});}
 function playEntServer(it,servers,idx){var s=servers[idx];
   if(s.direct){$("detail").classList.add("hidden");
     openPlayer({title:it.title,url:s.url,h:"",kind:"ent",item:it,servers:servers,serverIndex:idx});return}
@@ -263,12 +278,18 @@ video.addEventListener("waiting",function(){$("playerMsg").textContent="جاري
 video.addEventListener("timeupdate",function(){if(video.duration&&isFinite(video.duration)){
   $("pSeek").classList.remove("hidden");$("pSeek").value=Math.round(video.currentTime/video.duration*1000)}});
 $("pSeek").oninput=function(){if(video.duration)video.currentTime=$("pSeek").value/1000*video.duration};
-function openPlayer(opts){cur=opts;$("player").classList.remove("hidden");$("pMenu").classList.add("hidden");
+function openPlayer(opts){cur=opts;video.removeAttribute("poster");video.style.background="#000";$("player").classList.remove("hidden");$("pMenu").classList.add("hidden");
   $("playerTitle").textContent=opts.title;setQualityBadge("");
   $("pEpisodes").classList.toggle("hidden",opts.kind!=="ent");
   if(window.Android&&Android.setImmersive)Android.setImmersive(true);
   startStream(opts.url,opts.h);pokePlayerBar();}
-function startStream(url,h){stopPlayback();playerMsg("جاري بدء البث بأقل جودة...");
+var loadTimer=null,netRetries=0;
+function armLoadTimeout(){clearTimeout(loadTimer);
+  loadTimer=setTimeout(function(){if(video.paused||video.readyState<3){
+    if(cur&&cur.onFail)cur.onFail();
+    else $("playerMsg").textContent="تعذر بدء البث، جرّب مصدرًا آخر"}},30000)}
+video.addEventListener("playing",function(){clearTimeout(loadTimer);netRetries=0});
+function startStream(url,h){stopPlayback();netRetries=0;playerMsg("جاري بدء البث بأقل جودة...");armLoadTimeout();
   var low=url.toLowerCase(),src=proxyUrl(url,h);
   if(low.indexOf("mono.json")>=0&&window.Hls&&Hls.isSupported()){
     startHls(proxyUrl(url.replace("mono.json","mono.m3u8"),h));return}
@@ -276,6 +297,7 @@ function startStream(url,h){stopPlayback();playerMsg("جاري بدء البث �
   if((low.indexOf(".m3u8")>=0||low.indexOf("m3u8")>=0)&&window.Hls&&Hls.isSupported()){startHls(src);return}
   video.src=src;video.play().catch(function(){});
   video.onerror=function(){if(window.Hls&&Hls.isSupported()&&!hls)startHls(src);
+    else if(cur&&cur.onFail)cur.onFail();
     else $("playerMsg").textContent="تعذر تشغيل هذا الرابط، جرّب مصدرًا آخر"};}
 function startHls(src){hls=new Hls({startLevel:0,capLevelToPlayerSize:false,maxBufferLength:30,
     xhrSetup:function(xhr){xhr.withCredentials=false}});
@@ -288,13 +310,17 @@ function startHls(src){hls=new Hls({startLevel:0,capLevelToPlayerSize:false,maxB
   hls.on(Hls.Events.LEVEL_SWITCHED,function(e,data){var l=hls.levels[data.level];
     if(l&&l.height)setQualityBadge(l.height+"p")});
   hls.on(Hls.Events.ERROR,function(e,data){if(data.fatal){
-    if(data.type===Hls.ErrorTypes.NETWORK_ERROR){$("playerMsg").textContent="انقطع البث، إعادة المحاولة...";hls.startLoad()}
-    else if(data.type===Hls.ErrorTypes.MEDIA_ERROR)hls.recoverMediaError();
+    if(data.type===Hls.ErrorTypes.NETWORK_ERROR&&netRetries<2){netRetries++;
+      $("playerMsg").textContent="انقطع البث، إعادة المحاولة...";hls.startLoad()}
+    else if(data.type===Hls.ErrorTypes.MEDIA_ERROR&&netRetries<2){netRetries++;hls.recoverMediaError()}
+    else if(cur&&cur.onFail)cur.onFail();
     else $("playerMsg").textContent="تعذر تشغيل هذا المصدر، جرّب مصدرًا آخر"}});}
 function startDash(src){dash=dashjs.MediaPlayer().create();
   dash.initialize(video,src,true);
   dash.updateSettings({streaming:{abr:{initialBitrate:{video:200,audio:64},
     autoSwitchBitrate:{video:true,audio:true}}}});
+  dash.on(dashjs.MediaPlayer.events.ERROR,function(){
+    if(cur&&cur.onFail)cur.onFail()});
   dash.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED,function(e){
     try{var q=dash.getBitrateInfoListFor("video")[e.newQuality];
       if(q&&q.height)setQualityBadge(q.height+"p")}catch(err){}});}
@@ -350,9 +376,8 @@ $("pSources").onclick=function(){
   if(!cur||!cur.servers||cur.servers.length<2){toast("لا توجد مصادر بديلة لهذا العمل");return}
   showMenu("المصادر",cur.servers.map(function(s,i){return{label:s.label||s.name||("سيرفر "+(i+1)),
     on:i===cur.serverIndex,fn:function(){
-      if(cur.kind==="ent"&&cur.item&&!cur.item.ostora)playEntServer(cur.item,cur.servers,i);
-      else openPlayer({title:cur.title,url:s.url,h:s.h||"",kind:cur.kind,item:cur.item,
-        servers:cur.servers,serverIndex:i,groupItems:cur.groupItems,groupTitle:cur.groupTitle})}}}));};
+      playServerAt({title:cur.title,item:cur.item,servers:cur.servers,idx:i,kind:cur.kind,
+        groupItems:cur.groupItems,groupTitle:cur.groupTitle})}}}));};
 $("pEpisodes").onclick=function(){
   if(!cur||cur.kind!=="ent")return;hidePlayer();openDetail(cur.item);};
 

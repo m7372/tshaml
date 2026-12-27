@@ -91,6 +91,23 @@ public final class Api {
         return body;
     }
 
+    public static String postJson(String url, String json, Map<String, String> headers) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(15000); c.setReadTimeout(25000);
+        c.setRequestMethod("POST"); c.setDoOutput(true);
+        c.setRequestProperty("User-Agent", BROWSER_UA);
+        c.setRequestProperty("Content-Type", "application/json");
+        c.setRequestProperty("Accept", "application/json, */*");
+        if (headers != null) for (Map.Entry<String, String> h : headers.entrySet()) c.setRequestProperty(h.getKey(), h.getValue());
+        try (OutputStream o = c.getOutputStream()) { o.write(json.getBytes(StandardCharsets.UTF_8)); }
+        int code = c.getResponseCode();
+        InputStream in = code >= 200 && code < 300 ? c.getInputStream() : c.getErrorStream();
+        if (in == null) throw new IOException("HTTP " + code);
+        String body = readStream(in);
+        if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+        return body;
+    }
+
     private static String read(File f) throws IOException { return readStream(new FileInputStream(f)); }
 
     private static String readStream(InputStream in) throws IOException {

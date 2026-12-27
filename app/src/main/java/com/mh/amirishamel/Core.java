@@ -13,8 +13,8 @@ import java.util.regex.Pattern;
 public final class Core {
     public static final String VHOST = "app.amirishamel.local";
     public static final String APP_NAME = "الأميري شامل";
-    public static final String APP_VERSION = "1.1.1";
-    public static final int APP_VERSION_CODE = 3;
+    public static final String APP_VERSION = "1.1.3";
+    public static final int APP_VERSION_CODE = 5;
     public static final String DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36";
 
     private static final Pattern URI_ATTR = Pattern.compile("URI=\"([^\"]*)\"");
@@ -114,6 +114,49 @@ public final class Core {
             }
         }
         return sb.toString();
+    }
+
+    private static String proxyTemplate(String abs, String suffix) {
+        // يبقي عناصر قالب DASH مثل $Number$ كما هي حتى يستبدلها المشغل
+        StringBuilder out = new StringBuilder("/proxy?u=");
+        String[] parts = abs.split("(?=\\$)|(?<=\\$)", -1);
+        boolean inVar = false;
+        for (String part : parts) {
+            if (part.equals("$")) { out.append("$"); inVar = !inVar; }
+            else if (inVar) out.append(part);
+            else out.append(enc(part));
+        }
+        return out.append(suffix).toString();
+    }
+
+    /** يعيد كتابة روابط مقاطع MPD النسبية لتمر عبر البروكسي بالهيدرز نفسها. */
+    public static String rewriteMpd(String text, String baseUrl, String suffix) {
+        Pattern attr = Pattern.compile("(media|initialization|sourceURL|href)=\"([^\"]+)\"");
+        Matcher m = attr.matcher(text);
+        StringBuffer out = new StringBuffer();
+        while (m.find()) {
+            String raw = m.group(2);
+            String rep = raw;
+            if (!raw.isEmpty() && !raw.startsWith("data:")) {
+                String abs = resolve(baseUrl, raw.replace("$", "%24"));
+                abs = abs.replace("%24", "$");
+                if (abs.startsWith("http://") || abs.startsWith("https://")) rep = proxyTemplate(abs, suffix);
+            }
+            m.appendReplacement(out, Matcher.quoteReplacement(m.group(1) + "=\"" + rep + "\""));
+        }
+        m.appendTail(out);
+        String res = out.toString();
+        Pattern base = Pattern.compile("<BaseURL>([^<]+)</BaseURL>");
+        Matcher bm = base.matcher(res);
+        StringBuffer out2 = new StringBuffer();
+        while (bm.find()) {
+            String abs = resolve(baseUrl, bm.group(1).trim());
+            String rep = (abs.startsWith("http://") || abs.startsWith("https://"))
+                    ? proxyTemplate(abs, suffix) : bm.group(1);
+            bm.appendReplacement(out2, Matcher.quoteReplacement("<BaseURL>" + rep + "</BaseURL>"));
+        }
+        bm.appendTail(out2);
+        return out2.toString();
     }
 
     public static String jsonStr(String s) {

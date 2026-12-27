@@ -251,7 +251,8 @@ public class Engine {
         String url = q(u, "url");
         String referer = q(u, "referer");
         if (!Core.isHttp(url)) throw new IOException("رابط غير صالح");
-        Extractor.Resolved r = Extractor.resolve(url, Api.BROWSER_UA);
+        Extractor.Resolved r = Extractor.resolve(url, Api.BROWSER_UA, referer);
+        if (r == null) throw new IOException("تعذر استخراج البث من هذا الرابط");
         JSONObject headers = new JSONObject();
         headers.put("User-Agent", r.ua == null || r.ua.isEmpty() ? Api.BROWSER_UA : r.ua);
         String ref = r.referer != null && !r.referer.isEmpty() ? r.referer : referer;
@@ -573,6 +574,23 @@ public class Engine {
             int hn = readHead(bin, head);
             bin.reset();
             boolean hls = up.code < 400 && (lowType.contains("mpegurl") || lowType.contains("m3u8") || looksLikeM3u8(head, hn));
+            boolean mpd = up.code < 400 && !hls && (lowType.contains("dash+xml") || uParam.toLowerCase(Locale.ROOT).contains(".mpd"));
+            if (mpd) {
+                String text = readAllText(bin, MAX_PLAYLIST);
+                try { bin.close(); } catch (Exception ignored) { }
+                try { up.conn.disconnect(); } catch (Exception ignored) { }
+                if (text.contains("<MPD")) {
+                    String rewritten = Core.rewriteMpd(text, up.finalUrl, suffix);
+                    byte[] b = rewritten.getBytes("UTF-8");
+                    Map<String, String> h = new HashMap<>();
+                    h.put("Content-Type", "application/dash+xml; charset=utf-8");
+                    h.put("Content-Length", String.valueOf(b.length));
+                    h.put("Cache-Control", "no-store");
+                    h.put("Access-Control-Allow-Origin", "*");
+                    return new WebResourceResponse("application/dash+xml", "utf-8", 200, "OK", h, new ByteArrayInputStream(b));
+                }
+                return simple(502, "Bad Gateway", "text/plain", "تعذر قراءة قائمة DASH من المصدر");
+            }
 
             if (hls) {
                 String text = readAllText(bin, MAX_PLAYLIST);
