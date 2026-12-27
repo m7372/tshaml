@@ -27,44 +27,53 @@ for(var i=0;i<tabBtns.length;i++)(function(b){b.onclick=function(){showTab(b.dat
 var goBtns=document.querySelectorAll("[data-go]");
 for(var i=0;i<goBtns.length;i++)(function(b){b.onclick=function(){showTab(b.dataset.go)}})(goBtns[i]);
 
+/* ---------- A2 only: live packages + entertainment servers ---------- */
+var PACKAGES=[["genral","جنرال TV"],["tod","TOD"],["ostora","الأسطورة"],["aymane","ايمن TV"],["drama","دراما لايف"],["sham","الشام TV"]];
+var SERVERS=[["myseed","ماي سيد"],["akwam","أكوام"],["ahwak","أهواك TV"],["topcineema","توب سينما"],["laroza","لاروزا"],["aylol","أيلول"],["cimaaclub","سيما كلوب"],["mycima","ماي سيما"],["cimalight","سيما لايت"]];
+function pkgName(p){for(var i=0;i<PACKAGES.length;i++)if(PACKAGES[i][0]===p)return PACKAGES[i][1];return p}
+function srvName(s){for(var i=0;i<SERVERS.length;i++)if(SERVERS[i][0]===s)return SERVERS[i][1];return s}
+function initials(n){var p=String(n||"?").trim().split(/\s+/);return (p[0]?p[0][0]:"?")+(p[1]?p[1][0]:"")}
+
 /* ---------- live ---------- */
-var catalog=null,liveLoaded=false,liveSource=-1,liveGroup=-1,liveShown=0,liveFiltered=[],daxItems=null;
+var liveLoaded=false,liveSource="all",liveCats=[],liveCat=null,liveItems=[],liveShown=0,liveFiltered=[];
 var LIVE_PAGE=120;
-function loadLive(){liveLoaded=true;$("liveGrid").innerHTML='<div class="empty">جاري تحميل القنوات...</div>';
-  xhrJson("/api/catalog",function(e,d){if(e||!d){$("liveGrid").innerHTML='<div class="empty">تعذر تحميل القنوات</div>';return}
-    catalog=d;$("liveCount").textContent=d.channels.length.toLocaleString("ar")+" قناة مباشرة من كل المصادر";
-    buildLiveSources();applyLiveFilter();});}
-function buildLiveSources(){var h='<button class="chip focusable'+(liveSource===-1?" on":"")+'" data-src="-1">شامل</button>';
-  catalog.sources.forEach(function(s,i){h+='<button class="chip focusable'+(liveSource===i?" on":"")+'" data-src="'+i+'">'+esc(s.name)+'</button>'});
+function loadLive(){liveLoaded=true;buildLiveSources();loadLiveCats(false)}
+function buildLiveSources(){var all=[["all","شامل"]].concat(PACKAGES),h="";
+  all.forEach(function(s){h+='<button class="chip focusable'+(liveSource===s[0]?" on":"")+'" data-src="'+s[0]+'">'+esc(s[1])+'</button>'});
   $("liveSources").innerHTML=h;
   var bs=$("liveSources").querySelectorAll(".chip");
-  for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){liveSource=parseInt(b.dataset.src,10);liveGroup=-1;buildLiveSources();buildLiveGroups();applyLiveFilter();
-    if(liveSource===2)loadDax();}})(bs[i]);
-  buildLiveGroups();}
-function buildLiveGroups(){if(!catalog)return;var h='<button class="chip focusable'+(liveGroup===-1?" on":"")+'" data-g="-1">كل الباقات</button>';
-  catalog.groups.forEach(function(g,i){if(liveSource!==-1&&g.s!==liveSource)return;
-    h+='<button class="chip focusable'+(liveGroup===i?" on":"")+'" data-g="'+i+'">'+esc(g.n)+'</button>'});
+  for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){liveSource=b.dataset.src;buildLiveSources();loadLiveCats(false)}})(bs[i]);}
+function loadLiveCats(force){liveCats=[];liveCat=null;liveItems=[];renderLive();
+  $("liveStatus").textContent="جاري جلب أقسام الباقات من A2...";
+  var pkgs=liveSource==="all"?PACKAGES.map(function(x){return x[0]}):[liveSource],pending=pkgs.length,errs=[];
+  pkgs.forEach(function(p){xhrJson("/api/a2/cats?p="+p+(force?"&force=1":""),function(e,d){
+    ((d&&d.cats)||[]).forEach(function(c){c.pkg=p;liveCats.push(c)});
+    if(d&&d.error)errs.push(pkgName(p));
+    if(--pending===0){buildLiveGroups();
+      $("liveStatus").textContent=liveCats.length+" قسم من "+pkgs.length+" باقة"+(errs.length?" · تعذر جلب: "+errs.join("، "):"");
+      $("liveCount").textContent="قنوات مباشرة من باقات A2 الست";
+      if(liveCats.length)selectLiveCat(0);}})});}
+function buildLiveGroups(){var h="";
+  liveCats.forEach(function(c,i){h+='<button class="chip focusable'+(liveCat===i?" on":"")+'" data-g="'+i+'">'+
+    esc(liveSource==="all"?pkgName(c.pkg)+" · "+c.title:c.title)+'</button>'});
   $("liveGroups").innerHTML=h;
   var bs=$("liveGroups").querySelectorAll(".chip");
-  for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){liveGroup=parseInt(b.dataset.g,10);buildLiveGroups();applyLiveFilter()}})(bs[i]);}
-function loadDax(){if(daxItems){applyLiveFilter();return}
-  $("liveGrid").innerHTML='<div class="empty">جاري جلب قنوات DAX...</div>';
-  xhrJson("/api/ent/list?src=DAX&q=&page=1",function(e,d){daxItems=(d&&d.items)||[];applyLiveFilter();
-    if(!daxItems.length)toast("تعذر جلب DAX حاليًا")});}
-function applyLiveFilter(){if(!catalog)return;var q=$("liveSearch").value.trim().toLowerCase();liveFiltered=[];
-  if(liveSource===2){(daxItems||[]).forEach(function(it,i){if(!q||String(it.title||"").toLowerCase().indexOf(q)>=0)liveFiltered.push({dax:i})});}
-  else{for(var i=0;i<catalog.channels.length;i++){var c=catalog.channels[i],g=catalog.groups[c[2]];
-    if(liveSource!==-1&&g.s!==liveSource)continue;
-    if(liveGroup!==-1&&c[2]!==liveGroup)continue;
-    if(q&&c[0].toLowerCase().indexOf(q)<0)continue;
-    liveFiltered.push(i);}}
+  for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){selectLiveCat(parseInt(b.dataset.g,10))}})(bs[i]);}
+function selectLiveCat(i){liveCat=i;buildLiveGroups();var c=liveCats[i];if(!c)return;
+  $("liveStatus").textContent="جاري جلب قنوات "+c.title+"...";
+  xhrJson("/api/a2/items?p="+c.pkg+"&c="+encodeURIComponent(c.c||""),function(e,d){
+    liveItems=((d&&d.items)||[]).map(function(it){it.pkg=c.pkg;it.cat=c;return it});
+    $("liveStatus").textContent=pkgName(c.pkg)+" · "+c.title+" · "+liveItems.length+" قناة";
+    applyLiveFilter();});}
+function applyLiveFilter(){var q=$("liveSearch").value.trim().toLowerCase();
+  liveFiltered=liveItems.filter(function(it){return !q||String(it.title||"").toLowerCase().indexOf(q)>=0});
   liveShown=0;$("liveGrid").innerHTML="";renderLiveMore();}
-function initials(n){var p=String(n||"?").trim().split(/\s+/);return (p[0]?p[0][0]:"?")+(p[1]?p[1][0]:"")}
+function renderLive(){liveFiltered=[];liveShown=0;$("liveGrid").innerHTML="";renderLiveMore()}
 function renderLiveMore(){var end=Math.min(liveFiltered.length,liveShown+LIVE_PAGE),h="";
-  for(var i=liveShown;i<end;i++){var f=liveFiltered[i];
-    if(typeof f==="object"){var it=daxItems[f.dax];h+='<button class="card focusable" data-dax="'+f.dax+'"><span class="ini">'+esc(initials(it.title))+'</span><b>'+esc(it.title)+'</b><small>DAX</small></button>'}
-    else{var c=catalog.channels[f],g=catalog.groups[c[2]];
-      h+='<button class="card focusable" data-ch="'+f+'"><span class="ini">'+esc(initials(c[0]))+'</span><b>'+esc(c[0])+'</b><small>'+esc(catalog.sources[g.s].name)+" · "+esc(g.n)+'</small></button>'}}
+  for(var i=liveShown;i<end;i++){var it=liveFiltered[i];
+    h+='<button class="card focusable" data-live="'+i+'">'+
+      (it.img?'<img loading="lazy" src="'+esc(it.img)+'" alt="">':'<span class="ini">'+esc(initials(it.title))+'</span>')+
+      '<b>'+esc(it.title)+'</b><small>'+esc(pkgName(it.pkg))+" · "+esc(it.cat?it.cat.title:"")+'</small></button>'}
   $("liveGrid").insertAdjacentHTML("beforeend",h);liveShown=end;
   $("liveMore").classList.toggle("hidden",liveShown>=liveFiltered.length);
   $("liveEmpty").classList.toggle("hidden",liveFiltered.length>0);
@@ -74,88 +83,136 @@ var liveSearchT=null;
 $("liveSearch").oninput=function(){clearTimeout(liveSearchT);liveSearchT=setTimeout(applyLiveFilter,300)};
 function bindCards(grid){var bs=grid.querySelectorAll(".card:not([data-bound])");
   for(var i=0;i<bs.length;i++)(function(b){b.dataset.bound=1;b.onclick=function(){
-    if(b.dataset.ch!=null)playLiveChannel(parseInt(b.dataset.ch,10));
-    else if(b.dataset.dax!=null)playDax(parseInt(b.dataset.dax,10));
+    if(b.dataset.live!=null)openLiveItem(liveFiltered[parseInt(b.dataset.live,10)]);
     else if(b.dataset.ent!=null)openDetail(entItems[parseInt(b.dataset.ent,10)]);
   }})(bs[i]);}
-function playLiveChannel(ci){playerMsg("جاري تجهيز القناة...");
-  xhrJson("/api/resolve?c="+ci,function(e,d){if(e||!d||!d.ok){toast("تعذر تجهيز القناة");hidePlayer();return}
-    var c=catalog.channels[ci];
-    openPlayer({title:d.channel,url:d.urls[0],h:d.h,kind:"live",channelIndex:ci,groupIndex:c[2]});});}
-function playDax(i){var it=daxItems[i];playerMsg("جاري جلب سيرفرات DAX...");
-  xhrJson("/api/ent/servers?src=DAX&url="+encodeURIComponent(it.url||"")+"&slug="+encodeURIComponent(it.slug||""),function(e,d){
-    var sv=(d&&d.servers)||[];if(!sv.length){toast("لا توجد سيرفرات لهذه القناة");hidePlayer();return}
-    openPlayer({title:it.title,url:sv[0].url,h:"",kind:"live",servers:sv,serverIndex:0});});}
+function openLiveItem(it){if(!it)return;
+  if(it.ch==null&&it.sub!=null){ /* تصنيف فرعي */
+    $("liveStatus").textContent="جاري جلب "+it.title+"...";
+    xhrJson("/api/a2/items?p="+it.pkg+"&c="+encodeURIComponent(it.c||"")+"&sub="+encodeURIComponent(it.sub),function(e,d){
+      liveItems=((d&&d.items)||[]).map(function(x){x.pkg=it.pkg;x.cat=it.cat;return x});
+      $("liveStatus").textContent=pkgName(it.pkg)+" · "+it.title+" · "+liveItems.length+" قناة";
+      applyLiveFilter();});
+    return;}
+  playChannel(it,liveItems);}
+function playChannel(it,groupItems){playerMsg("جاري جلب سيرفرات "+it.title+"...");
+  var url="/api/a2/channel?p="+it.pkg+"&c="+encodeURIComponent(it.c||"")+
+    (it.sub!=null?"&sub="+encodeURIComponent(it.sub):"")+"&ch="+encodeURIComponent(it.ch||"");
+  xhrJson(url,function(e,d){var sv=(d&&d.servers)||[];
+    if(!sv.length){toast("لا توجد سيرفرات لهذه القناة حاليًا");hidePlayer();return}
+    /* يبدأ بأقل جودة: أول سيرفر مرتب تصاعديًا من A2 */
+    openPlayer({title:(d&&d.title)||it.title,url:sv[0].url,h:sv[0].h||"",kind:"live",
+      servers:sv,serverIndex:0,groupItems:groupItems||[],groupTitle:it.cat?it.cat.title:"",item:it});});}
 
-/* ---------- entertainment ---------- */
-var ENT_SOURCES=["WeCima","أكوام","ماي سيد","شوف فري","سيما وبس","ألوي TV","أنمي سلاير","أنمي توم","شوف لايف"];
-var entLoaded=false,entSource="شامل",entItems=[],entPage=1,entQuery="";
-var CACHE_MS=10*24*3600*1000;
-function entCacheGet(k){try{var v=JSON.parse(localStorage.getItem("shamel_cache_"+k)||"null");
-  if(v&&Date.now()-v.t<CACHE_MS)return v.d}catch(e){}return null}
-function entCacheSet(k,d){try{localStorage.setItem("shamel_cache_"+k,JSON.stringify({t:Date.now(),d:d}))}catch(e){}}
-function buildEntSources(){var all=["شامل"].concat(ENT_SOURCES),h="";
-  all.forEach(function(s){h+='<button class="chip focusable'+(entSource===s?" on":"")+'" data-s="'+esc(s)+'">'+esc(s)+'</button>'});
+/* ---------- entertainment: A2 servers + ostora ent categories ---------- */
+var entLoaded=false,entSource="all",entType="all",entItems=[],ostoraCats=null;
+var ENT_TYPES=[["all","الكل"],["movies","أفلام"],["series","مسلسلات"],["plays","مسرحيات"]];
+function loadEnt(forceRecent){entLoaded=true;buildEntSources();buildEntTypes();fetchEnt(forceRecent)}
+function buildEntSources(){var all=[["all","شامل"]].concat(SERVERS).concat([["ostora","الأسطورة"]]),h="";
+  all.forEach(function(s){h+='<button class="chip focusable'+(entSource===s[0]?" on":"")+'" data-s="'+s[0]+'">'+esc(s[1])+'</button>'});
   $("entSources").innerHTML=h;var bs=$("entSources").querySelectorAll(".chip");
-  for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){entSource=b.dataset.s;buildEntSources();loadEnt(false)}})(bs[i]);}
-function normItem(it,src){return{title:it.title||it.name||"",poster:it.thumbnail||it.poster||it.image||"",
-  url:it.url||"",slug:it.slug||it.wecima_slug||"",realId:String(it.realId||it.realid||it.id||""),src:it.src||src}}
-function fetchEntSource(src,q,page,force,cb){var key=src+"|"+q+"|"+page;
-  if(!force){var c=entCacheGet(key);if(c){cb(c);return}}
-  xhrJson("/api/ent/list?src="+encodeURIComponent(src)+"&q="+encodeURIComponent(q)+"&page="+page,function(e,d){
-    var items=((d&&d.items)||[]).map(function(it){return normItem(it,src)}).filter(function(it){return it.title});
-    if(items.length)entCacheSet(key,items);cb(items);});}
-function loadEnt(forceRecent){entLoaded=true;buildEntSources();entPage=1;entQuery=$("entSearch").value.trim();
-  $("entStatus").textContent="جاري التحميل...";$("entGrid").innerHTML="";entItems=[];
-  var srcs=entSource==="شامل"?ENT_SOURCES:[entSource],pending=srcs.length,got={};
-  srcs.forEach(function(s){fetchEntSource(s,entQuery,1,forceRecent,function(items){got[s]=items;
-    if(--pending===0){entItems=[];srcs.forEach(function(x){entItems=entItems.concat(got[x]||[])});
-      renderEnt();$("entStatus").textContent=entItems.length?("المضاف حديثًا · "+entItems.length+" عمل"):"";
-      if(forceRecent)toast("تم تحديث المضاف حديثًا");}})});}
+  for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){entSource=b.dataset.s;buildEntSources();fetchEnt(false)}})(bs[i]);}
+function buildEntTypes(){var h="";
+  ENT_TYPES.forEach(function(t){h+='<button class="chip focusable'+(entType===t[0]?" on":"")+'" data-t="'+t[0]+'">'+esc(t[1])+'</button>'});
+  $("entTypes").innerHTML=h;var bs=$("entTypes").querySelectorAll(".chip");
+  for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){entType=b.dataset.t;buildEntTypes();fetchEnt(false)}})(bs[i]);}
+function fetchEnt(force){entItems=[];$("entGrid").innerHTML="";$("entStatus").textContent="جاري التحميل من A2...";
+  var jobs=[];
+  if(entType!=="plays"){
+    var types=entType==="all"?["movies","series"]:[entType];
+    var srcs=entSource==="all"?SERVERS.map(function(x){return x[0]}):(entSource==="ostora"?[]:[entSource]);
+    types.forEach(function(t){srcs.forEach(function(s){jobs.push({kind:"srv",t:t,s:s})})});
+  }
+  if(entSource==="all"||entSource==="ostora")jobs.push({kind:"ostora"});
+  if(!jobs.length){renderEnt();return}
+  var pending=jobs.length,got=[];
+  jobs.forEach(function(job,ji){
+    if(job.kind==="srv"){
+      xhrJson("/api/a2/ent?t="+job.t+"&s="+job.s+(force?"&force=1":""),function(e,d){
+        got[ji]=((d&&d.items)||[]).map(function(it){return{title:it.title,poster:it.img||"",u:it.u||"",
+          t:job.t,s:job.s,src:srvName(job.s)+(job.t==="movies"?" · أفلام":" · مسلسلات")}});
+        if(--pending===0)finishEnt(got,force);});
+    }else{
+      fetchOstoraEnt(force,function(items){got[ji]=items;
+        if(--pending===0)finishEnt(got,force);});
+    }});}
+function finishEnt(got,force){entItems=[];got.forEach(function(g){entItems=entItems.concat(g||[])});
+  var q=$("entSearch").value.trim().toLowerCase();
+  if(q)entItems=entItems.filter(function(it){return String(it.title||"").toLowerCase().indexOf(q)>=0});
+  renderEnt();
+  $("entStatus").textContent=entItems.length?("المضاف حديثًا · "+entItems.length+" عمل من A2"):"";
+  if(force)toast("تم تحديث المضاف حديثًا");}
+function fetchOstoraEnt(force,cb){
+  xhrJson("/api/a2/cats?p=ostora&for=ent"+(force?"&force=1":""),function(e,d){
+    var cats=(d&&d.cats)||[];
+    if(entType==="movies")cats=cats.filter(function(c){return /أفلام|افلام/.test(c.title)});
+    else if(entType==="series")cats=cats.filter(function(c){return /مسلسلات/.test(c.title)});
+    else if(entType==="plays")cats=cats.filter(function(c){return /مسرحيات/.test(c.title)});
+    if(!cats.length){cb([]);return}
+    var pending=cats.length,got=[];
+    cats.forEach(function(c,ci){
+      xhrJson("/api/a2/items?p=ostora&c="+encodeURIComponent(c.c||"")+(force?"&force=1":""),function(e2,d2){
+        got[ci]=((d2&&d2.items)||[]).map(function(it){return{title:it.title,poster:it.img||"",
+          ostora:true,pkg:"ostora",c:it.c,sub:it.sub,ch:it.ch,cat:c,src:"الأسطورة · "+c.title}});
+        if(--pending===0){var out=[];got.forEach(function(g){out=out.concat(g||[])});cb(out)}});});});}
 function renderEnt(){var h="";
   entItems.forEach(function(it,i){h+='<button class="card focusable" data-ent="'+i+'">'+
     (it.poster?'<img loading="lazy" src="'+esc(it.poster)+'" alt="">':'<span class="ini" style="margin:24px auto">'+esc(initials(it.title))+'</span>')+
     '<span class="pBody"><b>'+esc(it.title)+'</b><br><small>'+esc(it.src)+'</small></span></button>'});
   $("entGrid").innerHTML=h;bindCards($("entGrid"));
   $("entEmpty").classList.toggle("hidden",entItems.length>0);
-  $("entMore").classList.toggle("hidden",entSource==="شامل"||!entItems.length);}
-$("entMore").onclick=function(){entPage++;$("entStatus").textContent="جاري تحميل المزيد...";
-  fetchEntSource(entSource,entQuery,entPage,false,function(items){
-    if(!items.length){toast("لا يوجد المزيد");$("entMore").classList.add("hidden")}
-    entItems=entItems.concat(items);renderEnt();$("entStatus").textContent="";});};
+  $("entMore").classList.add("hidden");}
 var entSearchT=null;
-$("entSearch").oninput=function(){clearTimeout(entSearchT);entSearchT=setTimeout(function(){loadEnt(false)},500)};
+$("entSearch").oninput=function(){clearTimeout(entSearchT);entSearchT=setTimeout(function(){fetchEnt(false)},500)};
 $("refreshBtn").onclick=function(){if(curTab!=="ent")showTab("ent");loadEnt(true)};
 
-/* ---------- detail: servers + episodes/seasons ---------- */
+/* ---------- detail: servers + episodes ---------- */
 var detailItem=null;
-function cleanTitle(t){return String(t||"").replace(/الحلقة\s*\d+/g,"").replace(/الموسم\s*\d+/g,"")
-  .replace(/episode\s*\d+/gi,"").replace(/season\s*\d+/gi,"").replace(/\s+/g," ").trim()}
 function openDetail(it){if(!it)return;detailItem=it;
   $("detailTitle").textContent=it.title;$("detailMeta").textContent=it.src;
   var p=$("detailPoster");if(it.poster){p.src=it.poster;p.classList.remove("hidden")}else p.classList.add("hidden");
   $("detailServers").innerHTML='<span class="muted">جاري جلب السيرفرات...</span>';
-  $("detailEpisodes").innerHTML='<span class="muted">جاري البحث عن الحلقات...</span>';
+  $("detailEpisodes").innerHTML="";
   $("detail").classList.remove("hidden");
-  xhrJson("/api/ent/servers?src="+encodeURIComponent(it.src)+"&url="+encodeURIComponent(it.url)+
-    "&slug="+encodeURIComponent(it.slug)+"&realId="+encodeURIComponent(it.realId),function(e,d){
-    var sv=(d&&d.servers)||[];
-    if(!sv.length){$("detailServers").innerHTML='<span class="muted">تعذر جلب سيرفرات هذا العمل من مصدره</span>';return}
-    $("detailServers").innerHTML=sv.map(function(s,i){return '<button class="focusable" data-sv="'+i+'">▶ '+esc(s.name||("سيرفر "+(i+1)))+'</button>'}).join("");
+  if(it.ostora){openOstoraDetail(it);return}
+  xhrJson("/api/a2/ent/detail?t="+it.t+"&s="+it.s+"&u="+encodeURIComponent(it.u||""),function(e,d){
+    var servers=[];
+    ((d&&d.direct)||[]).forEach(function(u,i){servers.push({label:"تشغيل مباشر "+(i+1),url:u,direct:true})});
+    ((d&&d.watch)||[]).forEach(function(u,i){servers.push({label:"مشغّل / حلقة "+(i+1),url:u,direct:false})});
+    if(!servers.length){$("detailServers").innerHTML='<span class="muted">لا توجد روابط تشغيل لهذا العمل في A2 حاليًا</span>';return}
+    detailItem._servers=servers;
+    $("detailServers").innerHTML=servers.map(function(s,i){return '<button class="focusable" data-sv="'+i+'">▶ '+esc(s.label)+'</button>'}).join("");
     var bs=$("detailServers").querySelectorAll("button");
-    for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){playEntServer(it,sv,parseInt(b.dataset.sv,10))}})(bs[i]);
-    detailItem._servers=sv;});
-  var base=cleanTitle(it.title);
-  fetchEntSource(it.src,base,1,false,function(items){
-    var eps=items.filter(function(x){return cleanTitle(x.title)===base||x.title.indexOf(base)>=0});
-    if(eps.length<=1){$("detailEpisodes").innerHTML='<span class="muted">عمل واحد أو لم تظهر حلقات أخرى في المصدر</span>';return}
-    $("detailEpisodes").innerHTML=eps.map(function(x,i){return '<button class="focusable" data-ep="'+i+'">'+esc(x.title)+'</button>'}).join("");
-    var bs=$("detailEpisodes").querySelectorAll("button");
-    for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){openDetail(eps[parseInt(b.dataset.ep,10)])}})(bs[i]);
-    detailItem._episodes=eps;});}
-function playEntServer(it,servers,idx){var s=servers[idx];playerMsg("جاري استخراج البث من "+(s.name||"السيرفر")+"...");
-  xhrJson("/api/ent/resolve?url="+encodeURIComponent(s.url)+"&referer="+encodeURIComponent(s.referer||""),function(e,d){
-    if(e||!d||!d.ok){toast("تعذر استخراج البث، جرّب سيرفرًا آخر");hidePlayer();return}
+    for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){playEntServer(it,servers,parseInt(b.dataset.sv,10))}})(bs[i]);
+    var eps=servers.filter(function(s){return !s.direct});
+    if(eps.length>1)$("detailEpisodes").innerHTML='<span class="muted">روابط المشغّلات أعلاه تشمل الحلقات المتاحة لهذا العمل</span>';});}
+function openOstoraDetail(it){
+  if(it.ch==null&&it.sub!=null){
+    xhrJson("/api/a2/items?p=ostora&c="+encodeURIComponent(it.c||"")+"&sub="+encodeURIComponent(it.sub),function(e,d){
+      var items=((d&&d.items)||[]).map(function(x){return{title:x.title,poster:x.img||"",ostora:true,
+        pkg:"ostora",c:x.c,sub:x.sub,ch:x.ch,cat:it.cat,src:it.src}});
+      if(!items.length){$("detailServers").innerHTML='<span class="muted">لا توجد عناصر هنا حاليًا</span>';return}
+      $("detailServers").innerHTML=items.map(function(x,i){return '<button class="focusable" data-ep="'+i+'">'+esc(x.title)+'</button>'}).join("");
+      var bs=$("detailServers").querySelectorAll("button");
+      for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){openDetail(items[parseInt(b.dataset.ep,10)])}})(bs[i]);});
+    return;}
+  var url="/api/a2/channel?p=ostora&c="+encodeURIComponent(it.c||"")+
+    (it.sub!=null?"&sub="+encodeURIComponent(it.sub):"")+"&ch="+encodeURIComponent(it.ch||"");
+  xhrJson(url,function(e,d){var sv=(d&&d.servers)||[];
+    if(!sv.length){$("detailServers").innerHTML='<span class="muted">لا توجد سيرفرات لهذا العمل حاليًا</span>';return}
+    detailItem._servers=sv;
+    $("detailServers").innerHTML=sv.map(function(s,i){return '<button class="focusable" data-sv="'+i+'">▶ '+esc(s.label||("سيرفر "+(i+1)))+'</button>'}).join("");
+    var bs=$("detailServers").querySelectorAll("button");
+    for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){
+      var s=sv[parseInt(b.dataset.sv,10)];$("detail").classList.add("hidden");
+      openPlayer({title:it.title,url:s.url,h:s.h||"",kind:"ent",item:it,servers:sv,serverIndex:parseInt(b.dataset.sv,10)});
+    }})(bs[i]);});}
+function playEntServer(it,servers,idx){var s=servers[idx];
+  if(s.direct){$("detail").classList.add("hidden");
+    openPlayer({title:it.title,url:s.url,h:"",kind:"ent",item:it,servers:servers,serverIndex:idx});return}
+  playerMsg("جاري استخراج البث...");
+  xhrJson("/api/resolve-url?url="+encodeURIComponent(s.url),function(e,d){
+    if(e||!d||!d.ok){toast("تعذر استخراج البث، جرّب رابطًا آخر");hidePlayer();return}
     $("detail").classList.add("hidden");
     openPlayer({title:it.title,url:d.url,h:d.h,kind:"ent",item:it,servers:servers,serverIndex:idx});});}
 var closeBtns=document.querySelectorAll("[data-close]");
@@ -203,6 +260,8 @@ function openPlayer(opts){cur=opts;$("player").classList.remove("hidden");$("pMe
   startStream(opts.url,opts.h);pokePlayerBar();}
 function startStream(url,h){stopPlayback();playerMsg("جاري بدء البث بأقل جودة...");
   var low=url.toLowerCase(),src=proxyUrl(url,h);
+  if(low.indexOf("mono.json")>=0&&window.Hls&&Hls.isSupported()){
+    startHls(proxyUrl(url.replace("mono.json","mono.m3u8"),h));return}
   if(low.indexOf(".mpd")>=0&&window.dashjs){startDash(src);return}
   if((low.indexOf(".m3u8")>=0||low.indexOf("m3u8")>=0)&&window.Hls&&Hls.isSupported()){startHls(src);return}
   video.src=src;video.play().catch(function(){});
@@ -272,29 +331,18 @@ $("pAudio").onclick=function(){
       return{label:(t.lang||("مسار "+(i+1))),on:false,fn:function(){dash.setCurrentTrack(t)}}}));return}}catch(e){}}
   toast("هذا البث فيه مسار صوتي واحد");};
 $("pGroup").onclick=function(){
-  if(!cur)return;
-  if(cur.kind==="live"&&cur.channelIndex!=null&&catalog){var gi=cur.groupIndex,items=[];
-    for(var i=0;i<catalog.channels.length&&items.length<200;i++){var c=catalog.channels[i];
-      if(c[2]===gi)(function(idx){items.push({label:c[0],on:idx===cur.channelIndex,
-        fn:function(){playLiveChannel(idx)}})})(i)}
-    showMenu("الباقة والمجموعة: "+catalog.groups[gi].n,items);return}
-  toast("لا توجد مجموعة لهذا العمل");};
+  if(!cur||!cur.groupItems||!cur.groupItems.length){toast("لا توجد مجموعة لهذا العمل");return}
+  var items=cur.groupItems.slice(0,200).map(function(it){return{label:it.title,
+    on:!!(cur.item&&it.ch===cur.item.ch&&it.pkg===cur.item.pkg),
+    fn:function(){playChannel(it,cur.groupItems)}}});
+  showMenu("الباقة والمجموعة: "+(cur.groupTitle||""),items);};
 $("pSources").onclick=function(){
-  if(!cur)return;
-  if(cur.servers&&cur.servers.length>1){var it=cur.item;
-    showMenu("المصادر",cur.servers.map(function(s,i){return{label:s.name||("سيرفر "+(i+1)),
-      on:i===cur.serverIndex,fn:function(){
-        if(cur.kind==="ent")playEntServer(it,cur.servers,i);
-        else openPlayer({title:cur.title,url:s.url,h:"",kind:"live",servers:cur.servers,serverIndex:i})}}}));
-    return}
-  if(cur.kind==="live"&&cur.channelIndex!=null&&catalog){var name=catalog.channels[cur.channelIndex][0]
-      .replace(/\s*(4k|fhd|hd|sd|low|s\d+)\s*$/i,"").trim().toLowerCase(),items=[];
-    for(var i=0;i<catalog.channels.length&&items.length<60;i++){var c=catalog.channels[i];
-      if(c[0].toLowerCase().indexOf(name)>=0)(function(idx){items.push({
-        label:c[0]+" · "+catalog.sources[catalog.groups[c[2]].s].name,
-        on:idx===cur.channelIndex,fn:function(){playLiveChannel(idx)}})})(i)}
-    if(items.length>1){showMenu("المصادر البديلة",items);return}}
-  toast("لا توجد مصادر بديلة لهذا العمل");};
+  if(!cur||!cur.servers||cur.servers.length<2){toast("لا توجد مصادر بديلة لهذا العمل");return}
+  showMenu("المصادر",cur.servers.map(function(s,i){return{label:s.label||s.name||("سيرفر "+(i+1)),
+    on:i===cur.serverIndex,fn:function(){
+      if(cur.kind==="ent"&&cur.item&&!cur.item.ostora)playEntServer(cur.item,cur.servers,i);
+      else openPlayer({title:cur.title,url:s.url,h:s.h||"",kind:cur.kind,item:cur.item,
+        servers:cur.servers,serverIndex:i,groupItems:cur.groupItems,groupTitle:cur.groupTitle})}}}));};
 $("pEpisodes").onclick=function(){
   if(!cur||cur.kind!=="ent")return;hidePlayer();openDetail(cur.item);};
 

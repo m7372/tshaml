@@ -134,7 +134,6 @@ public class MainActivity extends Activity {
                     if (path.equals("/app.js")) return engine.asset("app.js", "application/javascript");
                     if (path.equals("/hls.min.js")) return engine.asset("hls.min.js", "application/javascript");
                     if (path.equals("/dash.all.min.js")) return engine.asset("dash.all.min.js", "application/javascript");
-                    if (path.equals("/catalog.json")) return engine.asset("catalog.json", "application/json");
                     if (path.equals("/updates.json")) return engine.asset("updates.json", "application/json");
                     if (path.equals("/icon.png") || path.equals("/icon-192.png")) return engine.asset("icon-192.png", "image/png");
                     if (path.equals("/icon-512.png")) return engine.asset("icon-512.png", "image/png");

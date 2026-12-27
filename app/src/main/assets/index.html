@@ -26,8 +26,8 @@
 <main>
   <section id="view-home" class="view">
     <div class="homeCards">
-      <button class="homeCard focusable" data-go="live"><span class="hcIcon">📺</span><b>مباشر</b><small id="liveCount">قنوات مباشرة من كل المصادر</small></button>
-      <button class="homeCard focusable" data-go="ent"><span class="hcIcon">🎬</span><b>ترفيه</b><small>أفلام ومسلسلات من كل المصادر</small></button>
+      <button class="homeCard focusable" data-go="live"><span class="hcIcon">📺</span><b>مباشر</b><small id="liveCount">قنوات مباشرة من باقات A2</small></button>
+      <button class="homeCard focusable" data-go="ent"><span class="hcIcon">🎬</span><b>ترفيه</b><small>أفلام ومسلسلات ومسرحيات من A2</small></button>
     </div>
     <div id="homeUpdates" class="panel"></div>
   </section>
@@ -38,6 +38,7 @@
       <div id="liveSources" class="chips"></div>
     </div>
     <div id="liveGroups" class="chips groups"></div>
+    <div id="liveStatus" class="status"></div>
     <div id="liveGrid" class="grid"></div>
     <button id="liveMore" class="moreBtn focusable hidden">عرض المزيد</button>
     <div id="liveEmpty" class="empty hidden">لا توجد قنوات مطابقة</div>
@@ -48,6 +49,7 @@
       <input id="entSearch" class="search focusable" type="search" placeholder="ابحث عن فيلم أو مسلسل...">
       <div id="entSources" class="chips"></div>
     </div>
+    <div id="entTypes" class="chips groups"></div>
     <div id="entStatus" class="status"></div>
     <div id="entGrid" class="grid posters"></div>
     <button id="entMore" class="moreBtn focusable hidden">عرض المزيد</button>

@@ -16,8 +16,6 @@ import java.util.concurrent.Executors;
 
 /** Network + one-week disk cache for API responses. */
 public final class Api {
-    public static final String KR = "https://api.dfkz.site/krmzi/";
-    public static final String MOV = "https://wecima.bar/api.php";
     public static final long WEEK = 10L * 24 * 3600 * 1000;
     public static final String BROWSER_UA = "Mozilla/5.0 (Linux; Android 13; SM-S901B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36";
     public static final ExecutorService IO = Executors.newFixedThreadPool(6);
@@ -69,14 +67,7 @@ public final class Api {
         c.setConnectTimeout(15000);
         c.setReadTimeout(25000);
         c.setInstanceFollowRedirects(true);
-        if (url.contains("wecima.bar")) {
-            c.setRequestProperty("User-Agent", "okhttp/4.12.0");
-            c.setRequestProperty("X-App-Key", "sv_x9k2m7p4q8n3r6t1w5y0z");
-            c.setRequestProperty("X-App-Sig", "0de08ec6cd0526dcc699041ed8e6dfb3");
-            c.setRequestProperty("X-App-Chk", "cebe2159");
-            c.setRequestProperty("X-Device-ID", "3b29c9ef4e872d8a");
-            c.setRequestProperty("X-Device-Name", "Samsung SM-S901B");
-        } else {
+        {
             c.setRequestProperty("User-Agent", BROWSER_UA);
             c.setRequestProperty("Accept-Language", "ar,en;q=0.9");
             c.setRequestProperty("Sec-Fetch-Dest", "document");
@@ -84,10 +75,7 @@ public final class Api {
             try {
                 java.net.URI u = new java.net.URI(url);
                 String host = u.getHost();
-                if (host.contains("animetom")) {
-                    c.setRequestProperty("Referer", "https://animetom.live/");
-                    c.setRequestProperty("Origin", "https://animetom.live");
-                } else {
+                {
                     c.setRequestProperty("Referer", u.getScheme() + "://" + host + "/");
                     c.setRequestProperty("Origin", u.getScheme() + "://" + host);
                 }

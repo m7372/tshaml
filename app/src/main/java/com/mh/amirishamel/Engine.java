@@ -44,8 +44,6 @@ public class Engine {
 
     private final Context ctx;
     private final SharedPreferences prefs;
-    private JSONObject catalog;
-    private String catalogRaw;
 
     private static class Upstream {
         HttpURLConnection conn;
@@ -119,27 +117,6 @@ public class Engine {
         }
     }
 
-    private JSONObject catalog() throws Exception {
-        if (catalog == null) {
-            synchronized (this) {
-                if (catalog == null) {
-                    catalogRaw = readAsset("catalog.json", MAX_ASSET);
-                    catalog = new JSONObject(catalogRaw);
-                }
-            }
-        }
-        return catalog;
-    }
-
-    private String catalogRaw() throws Exception {
-        catalog();
-        return catalogRaw;
-    }
-
-    private JSONObject config() throws Exception {
-        return catalog().optJSONObject("config");
-    }
-
     private JSONObject localUpdates() throws Exception {
         return new JSONObject(readAsset("updates.json", MAX_UPDATES));
     }
@@ -149,12 +126,13 @@ public class Engine {
             if (path.equals("/api/ping")) {
                 return json("{\"ok\":true,\"app\":\"amirishamel\",\"version\":\"" + Core.APP_VERSION + "\"}");
             }
-            if (path.equals("/api/catalog")) return json(catalogRaw());
-            if (path.equals("/api/resolve")) return json(apiResolve(u).toString());
             if (path.equals("/api/updates")) return json(apiUpdates(u).toString());
-            if (path.equals("/api/ent/list")) return json(apiEntList(u).toString());
-            if (path.equals("/api/ent/servers")) return json(apiEntServers(u).toString());
-            if (path.equals("/api/ent/resolve")) return json(apiEntResolve(u).toString());
+            if (path.equals("/api/a2/cats")) return json(apiA2Cats(u).toString());
+            if (path.equals("/api/a2/items")) return json(apiA2Items(u).toString());
+            if (path.equals("/api/a2/channel")) return json(apiA2Channel(u).toString());
+            if (path.equals("/api/a2/ent")) return json(apiA2Ent(u).toString());
+            if (path.equals("/api/a2/ent/detail")) return json(apiA2EntDetail(u).toString());
+            if (path.equals("/api/resolve-url")) return json(apiResolveUrl(u).toString());
             return json(Core.errorJson("مسار غير معروف"));
         } catch (Exception e) {
             String msg = e.getMessage();
@@ -170,79 +148,108 @@ public class Engine {
         return s;
     }
 
-    private JSONObject apiResolve(Uri u) throws Exception {
-        int ci = parseInt(u.getQueryParameter("c"), -1);
-        JSONObject cat = catalog();
-        JSONArray channels = cat.getJSONArray("channels");
-        if (ci < 0 || ci >= channels.length()) throw new IOException("قناة غير صالحة");
-        JSONArray ch = channels.getJSONArray(ci);
-        String url = sanitizeUpstreamUrl(ch.optString(1, ""));
-        if (!Core.isHttp(url)) throw new IOException("تعذر تجهيز رابط البث");
-        int gi = ch.optInt(2, -1);
-        int hi = ch.optInt(3, 0);
-        JSONObject grp = gi >= 0 ? cat.getJSONArray("groups").optJSONObject(gi) : null;
-        JSONObject headers = cloneHeaders(cat.getJSONArray("headers").optJSONObject(hi));
-        if (headers.optString("User-Agent", "").isEmpty()) {
-            JSONObject cfg = config();
-            headers.put("User-Agent", cfg == null ? Core.DEFAULT_UA : cfg.optString("defaultUA", Core.DEFAULT_UA));
-        }
-        JSONObject out = new JSONObject();
-        out.put("ok", true);
-        out.put("channel", ch.optString(0));
-        out.put("channelIndex", ci);
-        out.put("group", grp == null ? "" : grp.optString("n"));
-        out.put("sourceIndex", grp == null ? -1 : grp.optInt("s", -1));
-        out.put("urls", new JSONArray().put(url));
-        out.put("headers", headers);
-        out.put("h", Core.b64Url(headers.toString()));
-        return out;
+    private static String q(Uri u, String k) {
+        String v = u.getQueryParameter(k);
+        return v == null ? "" : v;
     }
 
-    private JSONObject apiEntList(Uri u) throws Exception {
-        Api.init(ctx);
-        String src = u.getQueryParameter("src");
-        String q = u.getQueryParameter("q");
-        int page = parseInt(u.getQueryParameter("page"), 1);
-        boolean force = "1".equals(u.getQueryParameter("force"));
-        java.util.List<JSONObject> items;
-        if ("WeCima".equals(src)) {
-            items = Mov.posts("", q == null ? "" : q, page);
-        } else {
-            items = Sources.list(src == null ? "" : src, q == null ? "" : q, page);
+    private JSONObject apiA2Cats(Uri u) throws Exception {
+        A2.init(ctx);
+        String p = q(u, "p");
+        if (!A2.isPackage(p)) throw new IOException("باقة غير صالحة");
+        String html = A2.page("t=live&p=" + p, "1".equals(q(u, "force")));
+        JSONArray cats = A2.cards(html);
+        boolean ent = "ent".equals(q(u, "for"));
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.getJSONObject(i);
+            boolean isEntCat = "ostora".equals(p) && A2.OSTORA_ENT_CATS.contains(c.optString("c"));
+            if (ent == isEntCat) out.put(c);
         }
-        JSONArray arr = new JSONArray();
-        for (JSONObject it : items) arr.put(it);
-        JSONObject out = new JSONObject();
-        out.put("ok", true);
-        out.put("items", arr);
-        out.put("force", force);
-        return out;
+        JSONObject o = new JSONObject();
+        o.put("ok", true);
+        o.put("package", p);
+        o.put("cats", out);
+        o.put("error", A2.errorText(html));
+        return o;
     }
 
-    private JSONObject apiEntServers(Uri u) throws Exception {
-        Api.init(ctx);
-        String src = u.getQueryParameter("src");
-        JSONObject item = new JSONObject();
-        item.put("src", src == null ? "" : src);
-        item.put("url", u.getQueryParameter("url") == null ? "" : u.getQueryParameter("url"));
-        item.put("slug", u.getQueryParameter("slug") == null ? "" : u.getQueryParameter("slug"));
-        item.put("realId", u.getQueryParameter("realId") == null ? "" : u.getQueryParameter("realId"));
-        JSONArray servers;
-        if ("WeCima".equals(src)) {
-            servers = Mov.servers(item.optString("realId"), item.optString("slug"));
-        } else {
-            servers = Sources.servers(item);
-        }
-        JSONObject out = new JSONObject();
-        out.put("ok", true);
-        out.put("servers", servers);
-        return out;
+    private JSONObject apiA2Items(Uri u) throws Exception {
+        A2.init(ctx);
+        String p = q(u, "p");
+        String c = q(u, "c");
+        String sub = q(u, "sub");
+        if (!A2.isPackage(p) || c.isEmpty()) throw new IOException("قسم غير صالح");
+        String query = "t=live&p=" + p + "&c=" + Api.enc(c)
+                + (sub.isEmpty() ? "" : "&sub=" + Api.enc(sub));
+        String html = A2.page(query, "1".equals(q(u, "force")));
+        JSONObject o = new JSONObject();
+        o.put("ok", true);
+        o.put("items", A2.cards(html));
+        o.put("error", A2.errorText(html));
+        return o;
     }
 
-    private JSONObject apiEntResolve(Uri u) throws Exception {
-        Api.init(ctx);
-        String url = u.getQueryParameter("url");
-        String referer = u.getQueryParameter("referer");
+    private JSONObject apiA2Channel(Uri u) throws Exception {
+        A2.init(ctx);
+        String p = q(u, "p");
+        String c = q(u, "c");
+        String sub = q(u, "sub");
+        String ch = q(u, "ch");
+        if (!A2.isPackage(p) || ch.isEmpty()) throw new IOException("قناة غير صالحة");
+        String query = "t=live&p=" + p + "&c=" + Api.enc(c)
+                + (sub.isEmpty() ? "" : "&sub=" + Api.enc(sub)) + "&ch=" + Api.enc(ch);
+        // روابط القنوات فيها توكنات مرتبطة بالوقت/العنوان: تُجلب طازجة دائمًا
+        String html = A2.page(query, true);
+        JSONObject o = A2.channelDetail(html);
+        JSONArray servers = o.optJSONArray("servers");
+        if (servers != null) {
+            for (int i = 0; i < servers.length(); i++) {
+                JSONObject s = servers.getJSONObject(i);
+                JSONObject headers = s.optJSONObject("headers");
+                if (headers == null) headers = new JSONObject();
+                if (headers.optString("User-Agent", "").isEmpty()) {
+                    headers.put("User-Agent", Core.DEFAULT_UA);
+                }
+                s.put("headers", headers);
+                s.put("h", Core.b64Url(headers.toString()));
+            }
+        }
+        o.put("ok", true);
+        return o;
+    }
+
+    private JSONObject apiA2Ent(Uri u) throws Exception {
+        A2.init(ctx);
+        String t = q(u, "t");
+        String s = q(u, "s");
+        if (!"movies".equals(t) && !"series".equals(t)) throw new IOException("نوع غير صالح");
+        if (!A2.isServer(s)) throw new IOException("سيرفر غير صالح");
+        String html = A2.page("t=" + t + "&s=" + s, "1".equals(q(u, "force")));
+        JSONObject o = new JSONObject();
+        o.put("ok", true);
+        o.put("items", A2.cards(html));
+        o.put("error", A2.errorText(html));
+        return o;
+    }
+
+    private JSONObject apiA2EntDetail(Uri u) throws Exception {
+        A2.init(ctx);
+        String t = q(u, "t");
+        String s = q(u, "s");
+        String uu = q(u, "u");
+        if ((!"movies".equals(t) && !"series".equals(t)) || !A2.isServer(s) || uu.isEmpty()) {
+            throw new IOException("عمل غير صالح");
+        }
+        String html = A2.page("t=" + t + "&s=" + s + "&u=" + Api.enc(uu), "1".equals(q(u, "force")));
+        JSONObject o = A2.entDetail(html);
+        o.put("ok", true);
+        return o;
+    }
+
+    private JSONObject apiResolveUrl(Uri u) throws Exception {
+        String url = q(u, "url");
+        String referer = q(u, "referer");
         if (!Core.isHttp(url)) throw new IOException("رابط غير صالح");
         Extractor.Resolved r = Extractor.resolve(url, Api.BROWSER_UA);
         JSONObject headers = new JSONObject();
@@ -270,8 +277,7 @@ public class Engine {
 
     private JSONObject fetchRemoteUpdates(boolean force) {
         try {
-            JSONObject cfg = config();
-            String url = cfg.optString("updatesUrl", "");
+            String url = "https://raw.githubusercontent.com/m7372/tshaml/main/updates.json";
             if (url.isEmpty()) return null;
             if (force) url = url + (url.indexOf('?') >= 0 ? "&" : "?") + "t=" + System.currentTimeMillis();
             Map<String, String> h = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
