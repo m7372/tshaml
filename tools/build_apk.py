@@ -14,12 +14,12 @@ JAVA_SRC = os.path.join(ROOT, "app", "src", "main", "java")
 ASSETS_DIR = os.path.join(ROOT, "app", "src", "main", "assets")
 ICON_FULL = os.path.join(ROOT, "app", "src", "main", "res", "mipmap-xxxhdpi", "ic_launcher.png")
 KEYSTORE = os.environ.get("TSHAML_KEYSTORE", os.path.expanduser("~/workspace/tools/tshaml.jks"))
-KS_PASS = os.environ.get("TSHAML_KS_PASS", "amirishamel2026")
+KS_PASS = os.environ.get("TSHAML_KS_PASS", "")
 KS_ALIAS = "amirishamel"
 APP_PACKAGE = "com.mh.amirishamel"
 APP_LABEL = "الأميري شامل"
-APP_VERSION = "1.1.5"
-APP_VERSION_CODE = 7
+APP_VERSION = "1.1.6"
+APP_VERSION_CODE = 8
 APK_NAME = "AmiriShamel"
 
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
@@ -229,6 +229,8 @@ def run(cmd, cwd=None):
 
 
 def ensure_keystore():
+    if not KS_PASS:
+        raise SystemExit("ضع كلمة سر مفتاح التوقيع في المتغير TSHAML_KS_PASS قبل البناء")
     if os.path.exists(KEYSTORE):
         return
     os.makedirs(os.path.dirname(KEYSTORE), exist_ok=True)

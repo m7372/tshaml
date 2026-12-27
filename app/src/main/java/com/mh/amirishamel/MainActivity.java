@@ -53,6 +53,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // إعادة استخدام الاتصالات بين مقاطع البث بدل فتح اتصال جديد لكل مقطع
+        System.setProperty("http.keepAlive", "true");
+        System.setProperty("http.maxConnections", "12");
         requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         if (getActionBar() != null) getActionBar().hide();
         Window w = getWindow();
@@ -163,7 +166,6 @@ public class MainActivity extends Activity {
                     if (path.equals("/updates.json")) return engine.asset("updates.json", "application/json");
                     if (path.equals("/icon.png") || path.equals("/icon-192.png")) return engine.asset("icon-192.png", "image/png");
                     if (path.equals("/icon-512.png")) return engine.asset("icon-512.png", "image/png");
-                    if (path.equals("/banner.png")) return engine.asset("banner.png", "image/png");
                     if (path.startsWith("/api/")) return engine.handleApi(path, u);
                     if (path.equals("/proxy")) return engine.handleProxy(request, u);
                     return engine.simple(404, "Not Found", "text/plain", "not found");

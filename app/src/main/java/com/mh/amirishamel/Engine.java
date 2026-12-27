@@ -17,9 +17,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.security.SecureRandom;
-import java.security.cert.CertificateException;
-import java.security.cert.X509Certificate;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
@@ -28,19 +25,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-import javax.net.ssl.HostnameVerifier;
-import javax.net.ssl.HttpsURLConnection;
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLSession;
-import javax.net.ssl.TrustManager;
-import javax.net.ssl.X509TrustManager;
 
 public class Engine {
     private static final int MAX_PLAYLIST = 8 * 1024 * 1024;
     private static final int MAX_ASSET = 8 * 1024 * 1024;
     private static final int MAX_UPDATES = 512 * 1024;
-
-    private static SSLContext trustAllCtx;
 
     private final Context ctx;
     private final SharedPreferences prefs;
@@ -253,7 +242,8 @@ public class Engine {
         if ("series".equals(t)) {
             try {
                 JSONArray eps = sourceEpisodes(o.optString("page", ""), o.optString("title", ""));
-                if (eps.length() > o.optJSONArray("episodes").length()) o.put("episodes", eps);
+                JSONArray have = o.optJSONArray("episodes");
+                if (eps.length() > (have == null ? 0 : have.length())) o.put("episodes", eps);
             } catch (Exception ignored) { }
         }
         o.put("ok", true);
@@ -265,6 +255,8 @@ public class Engine {
     private JSONArray sourceEpisodes(String pageUrl, String title) throws Exception {
         JSONArray out = new JSONArray();
         if (pageUrl == null || pageUrl.isEmpty()) return out;
+        Object cached = cacheGet(EPS_CACHE, pageUrl, EPS_TTL);
+        if (cached != null) return new JSONArray(cached.toString());
         java.util.Map<String, String> h = new java.util.HashMap<>();
         h.put("User-Agent", Api.BROWSER_UA);
         String html = Api.fetch(pageUrl, h);
@@ -300,14 +292,43 @@ public class Engine {
             ep.put("direct", false);
             out.put(ep);
         }
+        cachePut(EPS_CACHE, pageUrl, out.toString());
         return out;
+    }
+
+    /** كاش قصير للروابط المستخرجة: فتح نفس العمل مرة ثانية يبدأ فورًا بدون استخراج جديد. */
+    private static final long RESOLVE_TTL = 8L * 60 * 1000;
+    private static final Map<String, Object[]> RESOLVE_CACHE = new HashMap<>();
+    private static final long EPS_TTL = 6L * 3600 * 1000;
+    private static final Map<String, Object[]> EPS_CACHE = new HashMap<>();
+
+    private static Object cacheGet(Map<String, Object[]> m, String k, long ttl) {
+        synchronized (m) {
+            Object[] v = m.get(k);
+            if (v == null) return null;
+            if (System.currentTimeMillis() - (Long) v[0] > ttl) { m.remove(k); return null; }
+            return v[1];
+        }
+    }
+
+    private static void cachePut(Map<String, Object[]> m, String k, Object v) {
+        synchronized (m) {
+            if (m.size() > 300) m.clear();
+            m.put(k, new Object[]{System.currentTimeMillis(), v});
+        }
     }
 
     private JSONObject apiResolveUrl(Uri u) throws Exception {
         String url = q(u, "url");
         String referer = q(u, "referer");
         if (!Core.isHttp(url)) throw new IOException("رابط غير صالح");
-        Extractor.Resolved r = Extractor.resolve(url, Api.BROWSER_UA, referer);
+        String ck = url + "\n" + referer;
+        boolean fresh = "1".equals(q(u, "fresh"));
+        Extractor.Resolved r = fresh ? null : (Extractor.Resolved) cacheGet(RESOLVE_CACHE, ck, RESOLVE_TTL);
+        if (r == null) {
+            r = Extractor.resolve(url, Api.BROWSER_UA, referer);
+            if (r != null) cachePut(RESOLVE_CACHE, ck, r);
+        }
         if (r == null) throw new IOException("تعذر استخراج البث من هذا الرابط");
         JSONObject headers = new JSONObject();
         headers.put("User-Agent", r.ua == null || r.ua.isEmpty() ? Api.BROWSER_UA : r.ua);
@@ -395,28 +416,6 @@ public class Engine {
         return out;
     }
 
-    private static synchronized SSLContext trustAll() {
-        if (trustAllCtx == null) {
-            try {
-                TrustManager[] tm = new TrustManager[]{new X509TrustManager() {
-                    public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException { }
-                    public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException { }
-                    public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
-                }};
-                SSLContext sc = SSLContext.getInstance("TLS");
-                sc.init(null, tm, new SecureRandom());
-                trustAllCtx = sc;
-            } catch (Exception e) {
-                trustAllCtx = null;
-            }
-        }
-        return trustAllCtx;
-    }
-
-    private static final HostnameVerifier ALLOW_HOSTS = new HostnameVerifier() {
-        public boolean verify(String hostname, SSLSession session) { return true; }
-    };
-
     private static String safeHeaderValue(String v) {
         if (v == null) return "";
         return v.replace("\r", " ").replace("\n", " ");
@@ -429,11 +428,7 @@ public class Engine {
             HttpURLConnection c = null;
             try {
                 c = (HttpURLConnection) new URL(cur).openConnection();
-                if (c instanceof HttpsURLConnection) {
-                    SSLContext sc = trustAll();
-                    if (sc != null) ((HttpsURLConnection) c).setSSLSocketFactory(sc.getSocketFactory());
-                    ((HttpsURLConnection) c).setHostnameVerifier(ALLOW_HOSTS);
-                }
+                Api.relax(c);
                 c.setInstanceFollowRedirects(false);
                 c.setConnectTimeout(7000);
                 c.setReadTimeout(13000);
@@ -449,7 +444,6 @@ public class Engine {
                 }
                 c.setRequestProperty("Accept-Encoding", "identity");
                 if (range != null && !range.isEmpty()) c.setRequestProperty("Range", range);
-                c.setRequestProperty("Connection", "close");
                 int code = c.getResponseCode();
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                     String loc = c.getHeaderField("Location");
@@ -484,7 +478,6 @@ public class Engine {
     private static void closeUpstream(Upstream up) {
         if (up == null) return;
         try { if (up.stream != null) up.stream.close(); } catch (Exception ignored) { }
-        try { if (up.conn != null) up.conn.disconnect(); } catch (Exception ignored) { }
     }
 
     private static Upstream fetchWithFallback(String url, Map<String, String> headers, String range) throws Exception {
@@ -634,7 +627,6 @@ public class Engine {
             if (mpd) {
                 String text = readAllText(bin, MAX_PLAYLIST);
                 try { bin.close(); } catch (Exception ignored) { }
-                try { up.conn.disconnect(); } catch (Exception ignored) { }
                 if (text.contains("<MPD")) {
                     String rewritten = Core.rewriteMpd(text, up.finalUrl, suffix);
                     byte[] b = rewritten.getBytes("UTF-8");
@@ -651,7 +643,6 @@ public class Engine {
             if (hls) {
                 String text = readAllText(bin, MAX_PLAYLIST);
                 try { bin.close(); } catch (Exception ignored) { }
-                try { up.conn.disconnect(); } catch (Exception ignored) { }
                 String rewritten = Core.rewriteM3u8(text, up.finalUrl, suffix);
                 byte[] b = rewritten.getBytes("UTF-8");
                 Map<String, String> h = new HashMap<>();
@@ -696,11 +687,10 @@ public class Engine {
             if (lm != null) h.put("Last-Modified", lm);
             h.put("Access-Control-Allow-Origin", "*");
             if (up.code == 200 || up.code == 206) h.put("Cache-Control", "no-store");
-            final HttpURLConnection connRef = up.conn;
+            // نغلق التدفق فقط بدون disconnect حتى يُعاد استخدام نفس الاتصال (keep-alive) للمقطع التالي
             InputStream wrapped = new FilterInputStream(bin) {
                 public void close() throws IOException {
                     try { super.close(); } catch (Exception ignored) { }
-                    try { connRef.disconnect(); } catch (Exception ignored) { }
                 }
             };
             return new WebResourceResponse(mime, null, up.code, reason(up.code), h, wrapped);

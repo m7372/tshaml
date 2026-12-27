@@ -1,10 +1,7 @@
 package com.mh.amirishamel;
 
 import java.net.URI;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -14,55 +11,6 @@ public final class Extractor {
     public static final class Resolved {
         public final String url, ua, referer;
         Resolved(String url, String ua, String referer) { this.url = url; this.ua = ua; this.referer = referer; }
-    }
-
-    /** One quality of an HLS master playlist. */
-    public static final class Variant {
-        public final int w, h; public final long bw; public final String url;
-        Variant(int w, int h, long bw) { this(w, h, bw, ""); }
-        Variant(int w, int h, long bw, String url) { this.w = w; this.h = h; this.bw = bw; this.url = url; }
-    }
-
-    private static final Pattern INF = Pattern.compile("#EXT-X-STREAM-INF:([^\\r\\n]*)");
-    private static final Pattern RES = Pattern.compile("RESOLUTION=(\\d+)x(\\d+)");
-    private static final Pattern BWP = Pattern.compile("(?<![-A-Z])BANDWIDTH=(\\d+)");
-
-    /** Reads the master playlist and lists its qualities, best first. Empty when it is a single-quality stream. */
-    public static List<Variant> variants(Resolved r) {
-        List<Variant> out = new ArrayList<>();
-        if (r == null || !r.url.toLowerCase().contains(".m3u8")) return out;
-        try {
-            Map<String, String> h = new HashMap<>();
-            h.put("User-Agent", r.ua == null || r.ua.isEmpty() ? Api.BROWSER_UA : r.ua);
-            if (r.referer != null) {
-                h.put("Referer", r.referer);
-                try { URI u = new URI(r.referer); h.put("Origin", u.getScheme() + "://" + u.getHost()); } catch (Exception ignored) {}
-            }
-            String body = Api.fetch(r.url, h);
-            Matcher m = INF.matcher(body);
-            while (m.find()) {
-                Matcher rs = RES.matcher(m.group(1));
-                if (!rs.find()) continue;
-                int w = Integer.parseInt(rs.group(1)), hh = Integer.parseInt(rs.group(2));
-                Matcher b = BWP.matcher(m.group(1));
-                long bw = b.find() ? Long.parseLong(b.group(1)) : 0;
-                String vurl = "";
-                String rest = body.substring(m.end());
-                for (String line : rest.split("\n")) {
-                    line = line.trim();
-                    if (line.isEmpty() || line.startsWith("#")) continue;
-                    vurl = line; break;
-                }
-                if (!vurl.isEmpty() && !vurl.startsWith("http")) {
-                    try { vurl = new URI(r.url).resolve(vurl).toString(); } catch (Exception ignored) {}
-                }
-                boolean dup = false;
-                for (Variant v : out) if (v.h == hh) { dup = true; break; }
-                if (!dup && hh > 0) out.add(new Variant(w, hh, bw, vurl));
-            }
-        } catch (Exception ignored) {}
-        Collections.sort(out, (a, b) -> b.h - a.h);
-        return out;
     }
 
     private static final Pattern PACKED = Pattern.compile("\\}\\('(.*?)',\\s*(\\d+),\\s*(\\d+),\\s*'(.*?)'\\.split\\('\\|'\\)", Pattern.DOTALL);
