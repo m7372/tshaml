@@ -118,7 +118,7 @@ public final class A2 {
     }
 
     private static final Pattern CARD = Pattern.compile(
-            "<a class=\"card\" href=\"([^\"]+)\">(.*?)</a>", Pattern.DOTALL);
+            "<a class=\"(?:card|chrow)\" href=\"([^\"]+)\">(.*?)</a>", Pattern.DOTALL);
     private static final Pattern IMG = Pattern.compile("<img[^>]+src=\"([^\"]+)\"");
     private static final Pattern TT = Pattern.compile("<div class=\"tt\">(.*?)</div>", Pattern.DOTALL);
 
@@ -131,7 +131,12 @@ public final class A2 {
             String inner = m.group(2);
             JSONObject o = new JSONObject();
             Matcher tm = TT.matcher(inner);
-            o.put("title", tm.find() ? stripTags(tm.group(1)) : "");
+            String title = tm.find() ? stripTags(tm.group(1)) : "";
+            if (title.isEmpty()) { // قنوات جنرال/TOD/ايمن تأتي صفوف chrow بعنوان chn
+                Matcher cm = Pattern.compile("<span class=\"chn\">(.*?)</span>", Pattern.DOTALL).matcher(inner);
+                if (cm.find()) title = stripTags(cm.group(1));
+            }
+            o.put("title", title);
             Matcher im = IMG.matcher(inner);
             o.put("img", im.find() ? unescape(im.group(1)) : "");
             int q = href.indexOf('?');

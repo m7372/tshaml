@@ -52,18 +52,20 @@ function loadLiveCats(force){liveCats=[];liveCat=null;liveItems=[];renderLive();
     if(--pending===0){buildLiveGroups();
       $("liveStatus").textContent=liveCats.length+" قسم من "+pkgs.length+" باقة"+(errs.length?" · تعذر جلب: "+errs.join("، "):"");
       $("liveCount").textContent="قنوات مباشرة من باقات A2 الست";
-      if(liveCats.length)selectLiveCat(0);}})});}
+      if(liveCats.length)selectLiveCat(0,true);}})});}
 function buildLiveGroups(){var h="";
   liveCats.forEach(function(c,i){h+='<button class="chip focusable'+(liveCat===i?" on":"")+'" data-g="'+i+'">'+
     esc(liveSource==="all"?pkgName(c.pkg)+" · "+c.title:c.title)+'</button>'});
   $("liveGroups").innerHTML=h;
   var bs=$("liveGroups").querySelectorAll(".chip");
   for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){selectLiveCat(parseInt(b.dataset.g,10))}})(bs[i]);}
-function selectLiveCat(i){liveCat=i;buildLiveGroups();var c=liveCats[i];if(!c)return;
+function selectLiveCat(i,auto){liveCat=i;buildLiveGroups();var c=liveCats[i];if(!c)return;
   $("liveStatus").textContent="جاري جلب قنوات "+c.title+"...";
   xhrJson("/api/a2/items?p="+c.pkg+"&c="+encodeURIComponent(c.c||""),function(e,d){
     liveItems=((d&&d.items)||[]).map(function(it){it.pkg=c.pkg;it.cat=c;return it});
-    $("liveStatus").textContent=pkgName(c.pkg)+" · "+c.title+" · "+liveItems.length+" قناة";
+    if(auto&&!liveItems.length&&i+1<liveCats.length){selectLiveCat(i+1,true);return}
+    $("liveStatus").textContent=pkgName(c.pkg)+" · "+c.title+" · "+liveItems.length+" قناة"+
+      (liveItems.length?"":" (هذا القسم فارغ من مصدر A2 نفسه، اختر قسمًا آخر)");
     applyLiveFilter();});}
 function applyLiveFilter(){var q=$("liveSearch").value.trim().toLowerCase();
   liveFiltered=liveItems.filter(function(it){return !q||String(it.title||"").toLowerCase().indexOf(q)>=0});
@@ -105,7 +107,7 @@ function playChannel(it,groupItems){playerMsg("جاري جلب سيرفرات "+
       servers:sv,serverIndex:0,groupItems:groupItems||[],groupTitle:it.cat?it.cat.title:"",item:it});});}
 
 /* ---------- entertainment: A2 servers + ostora ent categories ---------- */
-var entLoaded=false,entSource="all",entType="all",entItems=[],ostoraCats=null;
+var entLoaded=false,entSource="all",entType="all",entItems=[],ostoraCats=null,ostoraCatSel="all";
 var ENT_TYPES=[["all","الكل"],["movies","أفلام"],["series","مسلسلات"],["plays","مسرحيات"]];
 function loadEnt(forceRecent){entLoaded=true;buildEntSources();buildEntTypes();fetchEnt(forceRecent)}
 function buildEntSources(){var all=[["all","شامل"]].concat(SERVERS).concat([["ostora","الأسطورة"]]),h="";
@@ -142,9 +144,17 @@ function finishEnt(got,force){entItems=[];got.forEach(function(g){entItems=entIt
   renderEnt();
   $("entStatus").textContent=entItems.length?("المضاف حديثًا · "+entItems.length+" عمل من A2"):"";
   if(force)toast("تم تحديث المضاف حديثًا");}
+function buildOstoraCats(cats){var el=$("entOstoraCats");if(!el)return;
+  if(entSource!=="all"&&entSource!=="ostora"){el.innerHTML="";return}
+  var h='<button class="chip focusable'+(ostoraCatSel==="all"?" on":"")+'" data-oc="all">كل أقسام الأسطورة</button>';
+  cats.forEach(function(c){h+='<button class="chip focusable'+(ostoraCatSel===String(c.c)?" on":"")+'" data-oc="'+esc(c.c)+'">الأسطورة · '+esc(c.title)+'</button>'});
+  el.innerHTML=h;var bs=el.querySelectorAll(".chip");
+  for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){ostoraCatSel=b.dataset.oc;fetchEnt(false)}})(bs[i]);}
 function fetchOstoraEnt(force,cb){
   xhrJson("/api/a2/cats?p=ostora&for=ent"+(force?"&force=1":""),function(e,d){
-    var cats=(d&&d.cats)||[];
+    var allCats=(d&&d.cats)||[];buildOstoraCats(allCats);
+    var cats=allCats;
+    if(ostoraCatSel!=="all")cats=cats.filter(function(c){return String(c.c)===ostoraCatSel});
     if(entType==="movies")cats=cats.filter(function(c){return /أفلام|افلام/.test(c.title)});
     else if(entType==="series")cats=cats.filter(function(c){return /مسلسلات/.test(c.title)});
     else if(entType==="plays")cats=cats.filter(function(c){return /مسرحيات/.test(c.title)});

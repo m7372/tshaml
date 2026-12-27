@@ -37,7 +37,7 @@ main{padding:16px;max-width:1600px;margin:0 auto}
 .grid{display:grid;gap:12px}
 body[data-view="phone"] .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
 body[data-view="tv"] .grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
-.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px;text-align:center;min-height:104px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+.card{overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px;text-align:center;min-height:104px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
 .card .ini{width:52px;height:52px;border-radius:50%;background:var(--panel);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;color:var(--acc)}
 .card b{font-size:.95em;line-height:1.35;word-break:break-word}
 .card small{color:var(--muted);font-size:.78em}
@@ -75,3 +75,6 @@ body[data-view="tv"] .pBtn{width:72px;height:72px;font-size:30px}
 #pMenu button.on{background:#d4af37;color:#111;font-weight:800}
 #pMenu button:focus,#pMenu button.focused{outline:3px solid #d4af37}
 #toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.9);color:#fff;padding:12px 22px;border-radius:999px;z-index:200;border:1px solid #444}
+
+.card img{width:64px;height:64px;max-width:64px;max-height:64px;object-fit:contain;border-radius:12px;background:var(--panel);flex:0 0 auto}
+.posters .card img{width:100%;height:auto;max-width:none;max-height:none;aspect-ratio:2/3;object-fit:cover}
