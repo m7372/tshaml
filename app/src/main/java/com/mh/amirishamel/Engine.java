@@ -402,9 +402,9 @@ public class Engine {
             if (!out.has("apkUrl") || out.optString("apkUrl", "").isEmpty()) out.put("apkUrl", local.optString("apkUrl", ""));
             if (!out.has("repoUrl") || out.optString("repoUrl", "").isEmpty()) out.put("repoUrl", local.optString("repoUrl", ""));
         }
-        int curCode = local.optInt("versionCode", Core.APP_VERSION_CODE);
+        int curCode = Core.APP_VERSION_CODE;
         int latestCode = out.optInt("versionCode", curCode);
-        out.put("currentVersion", local.optString("version", Core.APP_VERSION));
+        out.put("currentVersion", Core.APP_VERSION);
         out.put("currentVersionCode", curCode);
         out.put("hasUpdate", latestCode > curCode);
         out.put("remote", remote != null);
