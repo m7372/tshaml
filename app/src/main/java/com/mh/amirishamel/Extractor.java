@@ -18,6 +18,7 @@ public final class Extractor {
     private static final Pattern MP4 = Pattern.compile("https?://[^\"'\\s\\\\<>]+?\\.mp4[^\"'\\s\\\\<>]*");
     private static final Pattern IFRAME = Pattern.compile("<iframe[^>]+src=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
     private static final Pattern SOURCE = Pattern.compile("<source[^>]+src=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
+    private static final Pattern WATCH = Pattern.compile("<a[^>]+href=[\"']([^\"']*(?:/watch/|watch\\.php\\?|/watch\\?)[^\"']*)[\"']", Pattern.CASE_INSENSITIVE);
 
     public static boolean isDirect(String u) {
         String l = u == null ? "" : u.toLowerCase();
@@ -32,6 +33,23 @@ public final class Extractor {
     private static String cleanUrl(String u) {
         if (u == null) return "";
         return u.trim().replace("\\/", "/").replace(" ", "%20").replace("\t", "%20");
+    }
+
+    private static String encodeNonAscii(String raw) {
+        if (raw == null) return "";
+        StringBuilder sb = new StringBuilder(raw.length() + 32);
+        for (int i = 0; i < raw.length(); ) {
+            int cp = raw.codePointAt(i);
+            i += Character.charCount(cp);
+            if (cp < 128) sb.append((char) cp);
+            else {
+                try {
+                    byte[] bs = new String(Character.toChars(cp)).getBytes("UTF-8");
+                    for (byte b : bs) sb.append(String.format("%%%02X", b & 0xFF));
+                } catch (Exception ignored) { }
+            }
+        }
+        return sb.toString();
     }
 
     private static String absolute(String base, String u) {
@@ -99,6 +117,7 @@ public final class Extractor {
     }
 
     private static Resolved fromPage(String url, String parent, int depth) throws Exception {
+        url = encodeNonAscii(url);
         URI uri = new URI(url);
         String origin = uri.getScheme() + "://" + uri.getHost() + "/";
         Map<String, String> h = new HashMap<>();
@@ -153,6 +172,19 @@ public final class Extractor {
             } catch (Exception ignored) {}
         }
         if (depth < 3) {
+            // صفحات الحلقات (توب سينما/أكوام) تعرض زر مشاهدة وحيدًا بدل iframe مباشر
+            Matcher wm = WATCH.matcher(html);
+            String watchOnly = null;
+            int watchDistinct = 0;
+            while (wm.find()) {
+                String w = absolute(url, htmlUnescape(wm.group(1)));
+                if (!w.startsWith("http") || w.equals(url)) continue;
+                if (watchOnly == null) watchOnly = w;
+                else if (!watchOnly.equals(w)) { watchDistinct++; break; }
+            }
+            if (watchOnly != null && watchDistinct == 0) {
+                try { Resolved r = fromPage(watchOnly, url, depth + 1); if (r != null) return r; } catch (Exception ignored) { }
+            }
             Matcher fr = IFRAME.matcher(html);
             while (fr.find()) {
                 String src = absolute(url, htmlUnescape(fr.group(1)));

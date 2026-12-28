@@ -265,6 +265,7 @@ function openDetail(it){if(!it)return;detailItem=it;
     for(var i=0;i<bs.length;i++)(function(b){b.onclick=function(){playEntServer(it,servers,parseInt(b.dataset.sv,10))}})(bs[i]);
     var eps=(d&&d.episodes)||[];
     if(eps.length){
+      if(!servers.length)$("detailServers").innerHTML='<span class="muted">اختر حلقة من الأسفل</span>';
       var epServers=eps.map(function(ep){return{label:ep.label,url:ep.url,direct:false,referer:ref}});
       detailItem._episodes=epServers;
       $("detailEpisodes").innerHTML=epServers.map(function(s,i){return '<button class="focusable" data-ep="'+i+'">'+esc(s.label)+'</button>'}).join("");

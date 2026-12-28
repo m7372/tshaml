@@ -3,6 +3,7 @@ package com.mh.amirishamel;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.util.Base64;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 
@@ -16,7 +17,9 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.URI;
 import java.net.URL;
+import java.net.URLDecoder;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
@@ -232,6 +235,16 @@ public class Engine {
         }
         String html = A2.page("t=" + t + "&s=" + s + "&u=" + Api.enc(uu), "1".equals(q(u, "force")));
         JSONObject o = A2.entDetail(html);
+        String err = A2.errorText(html);
+        // أكوام يفشل من وسيط A2 لأن رابط صفحته يحتوي عربيًا غير مشفّر؛ نجلب الصفحة مباشرة بترميز صحيح
+        boolean empty = o.optJSONArray("direct") == null || o.optJSONArray("direct").length() == 0;
+        empty = empty && (o.optJSONArray("watch") == null || o.optJSONArray("watch").length() == 0);
+        if ("akwam".equals(s) && (!err.isEmpty() || empty)) {
+            try {
+                JSONObject fb = akwamSourceDetail(uu);
+                if (fb != null) { o = fb; err = ""; }
+            } catch (Exception ignored) { }
+        }
         // هيدرز البث المباشر: Referer من أصل صفحة العمل (بدونه mp4 ماي سيد = 403)
         JSONObject headers = new JSONObject();
         headers.put("User-Agent", Api.BROWSER_UA);
@@ -246,21 +259,186 @@ public class Engine {
                 if (eps.length() > (have == null ? 0 : have.length())) o.put("episodes", eps);
             } catch (Exception ignored) { }
         }
+        if (!err.isEmpty()) o.put("error", err);
         o.put("ok", true);
         return o;
     }
 
+    private static String hostOfUrl(String u) {
+        try {
+            String h = new URI(u).getHost();
+            return h == null ? "" : h.toLowerCase(Locale.ROOT);
+        } catch (Exception e) { return ""; }
+    }
 
-    /** حلقات مسلسل من صفحة العمل الأصلية: روابط epsN تحمل اسم العمل في المسار. */
-    private JSONArray sourceEpisodes(String pageUrl, String title) throws Exception {
-        JSONArray out = new JSONArray();
-        if (pageUrl == null || pageUrl.isEmpty()) return out;
-        Object cached = cacheGet(EPS_CACHE, pageUrl, EPS_TTL);
-        if (cached != null) return new JSONArray(cached.toString());
-        java.util.Map<String, String> h = new java.util.HashMap<>();
+    private static String decodeU(String uu) {
+        if (uu == null || uu.isEmpty()) return "";
+        try {
+            int pad = (4 - (uu.length() % 4)) % 4;
+            StringBuilder b = new StringBuilder(uu);
+            for (int i = 0; i < pad; i++) b.append('=');
+            return new String(Base64.decode(b.toString(), Base64.URL_SAFE), "UTF-8");
+        } catch (Exception e) {
+            try { return new String(Base64.decode(uu, Base64.DEFAULT), "UTF-8"); } catch (Exception e2) { return ""; }
+        }
+    }
+
+    /** يرمّز غير ASCII (العربي) في روابط الصفحات التي يرفضها المصدر إن وصلت خامًا. */
+    private static String encodeNonAscii(String raw) {
+        if (raw == null) return "";
+        StringBuilder sb = new StringBuilder(raw.length() + 32);
+        for (int i = 0; i < raw.length(); ) {
+            int cp = raw.codePointAt(i);
+            i += Character.charCount(cp);
+            if (cp == ' ') sb.append("%20");
+            else if (cp < 128) sb.append((char) cp);
+            else {
+                try {
+                    byte[] bs = new String(Character.toChars(cp)).getBytes("UTF-8");
+                    for (byte b : bs) sb.append(String.format(Locale.ROOT, "%%%02X", b & 0xFF));
+                } catch (Exception ignored) { }
+            }
+        }
+        return sb.toString();
+    }
+
+    private static String fetchSourcePage(String url) throws Exception {
+        Map<String, String> h = new HashMap<>();
         h.put("User-Agent", Api.BROWSER_UA);
-        String html = Api.fetch(pageUrl, h);
-        // رموز اسم العمل: كلمات عربية/إنجليزية بدون مسلسل/الموسم/أرقام
+        h.put("Accept", "text/html,application/xhtml+xml,*/*");
+        return Api.fetch(encodeNonAscii(url), h);
+    }
+
+    private static String originOf(String url) {
+        try {
+            URI x = new URI(url);
+            if (x.getHost() != null) return x.getScheme() + "://" + x.getHost() + "/";
+        } catch (Exception ignored) { }
+        return "";
+    }
+
+    private static String sourceTitle(String html, String fallback) {
+        String tt = "";
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("<title[^>]*>(.*?)</title>", java.util.regex.Pattern.DOTALL | java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html);
+        if (m.find()) tt = A2.stripTags(m.group(1));
+        if (tt.contains("|")) tt = tt.substring(0, tt.indexOf('|')).trim();
+        if (tt.isEmpty()) {
+            m = java.util.regex.Pattern.compile("<h1[^>]*>(.*?)</h1>", java.util.regex.Pattern.DOTALL | java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html);
+            if (m.find()) tt = A2.stripTags(m.group(1));
+        }
+        return tt.isEmpty() ? fallback : tt;
+    }
+
+    private static JSONObject episodeObj(int n, String label, String url) throws Exception {
+        JSONObject ep = new JSONObject();
+        ep.put("n", n);
+        ep.put("label", label);
+        ep.put("url", url);
+        ep.put("direct", false);
+        return ep;
+    }
+
+    private static int arabicOrdinal(String text) {
+        String[][] ord = {
+                {"الأولى", "1"}, {"الاولى", "1"}, {"الأولي", "1"}, {"الاولي", "1"},
+                {"الثانية", "2"}, {"الثالثة", "3"}, {"الرابعة", "4"}, {"الخامسة", "5"},
+                {"السادسة", "6"}, {"السابعة", "7"}, {"الثامنة", "8"}, {"التاسعة", "9"},
+                {"العاشرة", "10"}, {"الحادية عشرة", "11"}, {"الحادية عشر", "11"},
+                {"الثانية عشرة", "12"}, {"الثالثة عشرة", "13"}, {"الرابعة عشرة", "14"},
+                {"الخامسة عشرة", "15"}, {"السادسة عشرة", "16"}, {"السابعة عشرة", "17"},
+                {"الثامنة عشرة", "18"}, {"التاسعة عشرة", "19"}, {"العشرون", "20"}, {"العشرين", "20"},
+                {"الحادية والعشرون", "21"}, {"الحادية والعشرين", "21"},
+                {"الثانية والعشرون", "22"}, {"الثانية والعشرين", "22"},
+                {"الثالثة والعشرون", "23"}, {"الثالثة والعشرين", "23"},
+                {"الرابعة والعشرون", "24"}, {"الرابعة والعشرين", "24"},
+                {"الخامسة والعشرون", "25"}, {"الخامسة والعشرين", "25"},
+                {"السادسة والعشرون", "26"}, {"السادسة والعشرين", "26"},
+                {"السابعة والعشرون", "27"}, {"السابعة والعشرين", "27"},
+                {"الثامنة والعشرون", "28"}, {"الثامنة والعشرين", "28"},
+                {"التاسعة والعشرون", "29"}, {"التاسعة والعشرين", "29"},
+                {"الثلاثون", "30"}, {"الثلاثين", "30"}
+        };
+        for (String[] o : ord) if (text.contains(o[0])) return Integer.parseInt(o[1]);
+        return 0;
+    }
+
+    private static int parseEpisodeNumber(String text, String decodedHref) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("الحلقة\\s*(\\d+)").matcher(text);
+        if (m.find()) try { return Integer.parseInt(m.group(1)); } catch (Exception ignored) { }
+        m = java.util.regex.Pattern.compile("(\\d+)\\s*الحلقة").matcher(text);
+        if (m.find()) try { return Integer.parseInt(m.group(1)); } catch (Exception ignored) { }
+        if (decodedHref != null) {
+            m = java.util.regex.Pattern.compile("/(?:الحلقة|episode|حلقة)-?(\\d+)").matcher(decodedHref);
+            if (m.find()) try { return Integer.parseInt(m.group(1)); } catch (Exception ignored) { }
+        }
+        return arabicOrdinal(text);
+    }
+
+    private static int parseSeasonNumber(String text) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("الموسم\\s*(\\d+)").matcher(text);
+        if (m.find()) try { return Integer.parseInt(m.group(1)); } catch (Exception ignored) { }
+        return 0;
+    }
+
+    /** صفحة عمل أكوام مباشرة (بديل وسيط A2 الذي ينكسر بسبب رابط عربي غير مشفّر). */
+    private JSONObject akwamSourceDetail(String uu) throws Exception {
+        String raw = decodeU(uu);
+        if (!Core.isHttp(raw)) return null;
+        String url = encodeNonAscii(raw);
+        String html = fetchSourcePage(url);
+        JSONObject out = new JSONObject();
+        out.put("title", sourceTitle(html, ""));
+        JSONArray direct = new JSONArray();
+        JSONArray watch = new JSONArray();
+        JSONArray episodes = akwamEpisodesFromHtml(html, url);
+        if (episodes.length() > 0) {
+            out.put("episodes", episodes);
+        } else {
+            java.util.LinkedHashSet<String> ws = new java.util.LinkedHashSet<>();
+            java.util.regex.Matcher am = java.util.regex.Pattern
+                    .compile("<a[^>]+href=[\"']([^\"']+)[\"'][^>]*>", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html);
+            while (am.find()) {
+                String href = Core.resolve(url, A2.unescape(am.group(1)));
+                String dec = href;
+                try { dec = URLDecoder.decode(href, "UTF-8"); } catch (Exception ignored) { }
+                if (dec.contains("/watch/") || dec.contains("watch.php?")) ws.add(encodeNonAscii(href));
+            }
+            for (String w : ws) watch.put(w);
+            out.put("episodes", new JSONArray());
+        }
+        out.put("direct", direct);
+        out.put("watch", watch);
+        out.put("page", url);
+        out.put("referer", originOf(url));
+        return out;
+    }
+
+    private JSONArray akwamEpisodesFromHtml(String html, String baseUrl) throws Exception {
+        java.util.TreeMap<Integer, String> byEp = new java.util.TreeMap<>();
+        java.util.regex.Matcher am = java.util.regex.Pattern
+                .compile("<a[^>]+href=[\"']([^\"']+)[\"'][^>]*>(.*?)</a>", java.util.regex.Pattern.DOTALL | java.util.regex.Pattern.CASE_INSENSITIVE)
+                .matcher(html);
+        while (am.find()) {
+            String href = Core.resolve(baseUrl, A2.unescape(am.group(1)));
+            String dec = href;
+            try { dec = URLDecoder.decode(href, "UTF-8"); } catch (Exception ignored) { }
+            if (!dec.contains("/episode/")) continue;
+            String txt = A2.stripTags(am.group(2));
+            int n = parseEpisodeNumber(txt, dec);
+            if (n < 1 || n > 2000 || byEp.containsKey(n)) continue;
+            byEp.put(n, encodeNonAscii(href));
+        }
+        JSONArray out = new JSONArray();
+        for (java.util.Map.Entry<Integer, String> e : byEp.entrySet()) {
+            out.put(episodeObj(e.getKey(), "الحلقة " + e.getKey(), e.getValue()));
+        }
+        return out;
+    }
+
+    private JSONArray myseedEpisodes(String pageUrl, String title) throws Exception {
+        java.util.Map<String, String> h = new HashMap<>();
+        h.put("User-Agent", Api.BROWSER_UA);
+        String html = Api.fetch(encodeNonAscii(pageUrl), h);
         java.util.List<String> tokens = new java.util.ArrayList<>();
         for (String w : title.replaceAll("[^\\p{L}\\s]", " ").split("\\s+")) {
             if (w.length() > 1 && !w.equals("مسلسل") && !w.equals("الموسم")
@@ -273,25 +451,146 @@ public class Engine {
         while (am.find()) {
             String href = A2.unescape(am.group(1));
             String dec;
-            try { dec = java.net.URLDecoder.decode(href, "UTF-8"); } catch (Exception e) { dec = href; }
+            try { dec = URLDecoder.decode(href, "UTF-8"); } catch (Exception e) { dec = href; }
             java.util.regex.Matcher em = java.util.regex.Pattern.compile("eps(\\d+)").matcher(dec);
             if (!em.find()) continue;
             boolean match = tokens.isEmpty();
             for (String tok : tokens) if (dec.contains(tok)) { match = true; break; }
             if (!match) continue;
             int n = Integer.parseInt(em.group(1));
-            if (n < 1 || n > 500) continue;
+            if (n < 1 || n > 2000) continue;
             String abs = href.startsWith("http") ? href : Core.resolve(pageUrl, href);
             if (!byEp.containsKey(n)) byEp.put(n, abs);
         }
+        JSONArray out = new JSONArray();
         for (java.util.Map.Entry<Integer, String> e : byEp.entrySet()) {
-            JSONObject ep = new JSONObject();
-            ep.put("n", e.getKey());
-            ep.put("label", "الحلقة " + e.getKey());
-            ep.put("url", e.getValue());
-            ep.put("direct", false);
-            out.put(ep);
+            out.put(episodeObj(e.getKey(), "الحلقة " + e.getKey(), e.getValue()));
         }
+        return out;
+    }
+
+    /** توب سينما: صفحة المسلسل -> صفحات المواسم -> صفحات الحلقات (ثم زر /watch/ في Extractor). */
+    private JSONArray topcineemaEpisodes(String pageUrl, String title) throws Exception {
+        String html = fetchSourcePage(pageUrl);
+        java.util.LinkedHashMap<String, String> seasons = new java.util.LinkedHashMap<>();
+        java.util.regex.Matcher am = java.util.regex.Pattern
+                .compile("<a[^>]+href=\"([^\"]+)\"[^>]*>(.*?)</a>", java.util.regex.Pattern.DOTALL | java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html);
+        while (am.find()) {
+            String href = Core.resolve(pageUrl, A2.unescape(am.group(1)));
+            if (!href.startsWith("http")) continue;
+            String dec = href;
+            try { dec = URLDecoder.decode(href, "UTF-8"); } catch (Exception ignored) { }
+            String txt = A2.stripTags(am.group(2));
+            if (!dec.contains("/series/") || dec.contains("/list/") || href.equals(pageUrl)) continue;
+            if (!(dec.contains("الموسم") || txt.contains("الموسم"))) continue;
+            if (!seasons.containsKey(href)) seasons.put(href, txt);
+        }
+        if (seasons.isEmpty()) {
+            // بعض المسلسلات تعرض رابط صفحة المواسم فقط (/list/)
+            try {
+                String listUrl = pageUrl.endsWith("/") ? (pageUrl + "list/") : (pageUrl + "/list/");
+                String lhtml = fetchSourcePage(listUrl);
+                java.util.regex.Matcher lm = java.util.regex.Pattern
+                        .compile("<a[^>]+href=\"([^\"]+)\"[^>]*>(.*?)</a>", java.util.regex.Pattern.DOTALL | java.util.regex.Pattern.CASE_INSENSITIVE).matcher(lhtml);
+                while (lm.find()) {
+                    String href = Core.resolve(listUrl, A2.unescape(lm.group(1)));
+                    if (!href.startsWith("http")) continue;
+                    String dec = href;
+                    try { dec = URLDecoder.decode(href, "UTF-8"); } catch (Exception ignored) { }
+                    String txt = A2.stripTags(lm.group(2));
+                    if (!dec.contains("/series/") || dec.contains("/list/") || href.equals(pageUrl)) continue;
+                    if (!(dec.contains("الموسم") || txt.contains("الموسم"))) continue;
+                    if (!seasons.containsKey(href)) seasons.put(href, txt);
+                }
+            } catch (Exception ignored) { }
+        }
+        if (seasons.isEmpty()) seasons.put(pageUrl, title);
+        boolean multi = seasons.size() > 1;
+        java.util.LinkedHashMap<Integer, JSONObject> outMap = new java.util.LinkedHashMap<>();
+        int idx = 0;
+        for (java.util.Map.Entry<String, String> se : seasons.entrySet()) {
+            idx++;
+            String seasonUrl = se.getKey();
+            int seasonNo = parseSeasonNumber(se.getValue());
+            if (seasonNo <= 0) seasonNo = idx;
+            String shtml;
+            try { shtml = fetchSourcePage(seasonUrl); } catch (Exception e) { continue; }
+            String baseHost = hostOfUrl(seasonUrl);
+            java.util.regex.Matcher em = java.util.regex.Pattern
+                    .compile("<a[^>]+href=\"([^\"]+)\"[^>]*>(.*?)</a>", java.util.regex.Pattern.DOTALL | java.util.regex.Pattern.CASE_INSENSITIVE).matcher(shtml);
+            while (em.find()) {
+                String href = Core.resolve(seasonUrl, A2.unescape(em.group(1)));
+                if (!href.startsWith("http") || !hostOfUrl(href).equals(baseHost)) continue;
+                String dec = href;
+                try { dec = URLDecoder.decode(href, "UTF-8"); } catch (Exception ignored) { }
+                if (dec.contains("/series/")) continue;
+                String txt = A2.stripTags(em.group(2));
+                java.util.regex.Matcher nm = java.util.regex.Pattern.compile("الحلقة\\s*(\\d+)").matcher(txt);
+                if (!nm.find()) nm = java.util.regex.Pattern.compile("/الحلقة-(\\d+)").matcher(dec);
+                if (!nm.find()) continue;
+                int n;
+                try { n = Integer.parseInt(nm.group(1)); } catch (Exception e) { continue; }
+                if (n < 1 || n > 2000) continue;
+                int key = seasonNo * 10000 + n;
+                if (outMap.containsKey(key)) continue;
+                String label = (multi || seasonNo > 1) ? ("الموسم " + seasonNo + " · الحلقة " + n) : ("الحلقة " + n);
+                outMap.put(key, episodeObj(n, label, encodeNonAscii(href)));
+            }
+        }
+        JSONArray out = new JSONArray();
+        for (JSONObject ep : outMap.values()) out.put(ep);
+        return out;
+    }
+
+    /** لاروزا: صفحة المسلسل -> روابط video.php?vid= للحلقات؛ نحوّلها إلى play.php حيث يوجد المشغّل. */
+    private JSONArray larozaEpisodes(String pageUrl) throws Exception {
+        String html = fetchSourcePage(pageUrl);
+        java.util.TreeMap<Integer, JSONObject> outMap = new java.util.TreeMap<>();
+        Map<String, Integer> urlKey = new HashMap<>();
+        java.util.regex.Matcher am = java.util.regex.Pattern
+                .compile("<a[^>]+href=\"([^\"]+)\"[^>]*>(.*?)</a>", java.util.regex.Pattern.DOTALL | java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html);
+        while (am.find()) {
+            String href = Core.resolve(pageUrl, A2.unescape(am.group(1)));
+            if (!href.startsWith("http")) continue;
+            String dec = href;
+            try { dec = URLDecoder.decode(href, "UTF-8"); } catch (Exception ignored) { }
+            if (!dec.contains("video.php?vid=") && !dec.contains("play.php?vid=")) continue;
+            String txt = A2.stripTags(am.group(2));
+            if (!txt.contains("الحلقة") && !txt.contains("حلقة")) continue;
+            int n = parseEpisodeNumber(txt, dec);
+            if (n < 1 || n > 2000) continue;
+            int season = parseSeasonNumber(txt);
+            boolean explicitSeason = season > 0;
+            if (!explicitSeason) season = 1;
+            int key = season * 10000 + n;
+            String play = encodeNonAscii(href.replace("video.php?", "play.php?"));
+            Integer prevKey = urlKey.get(play);
+            if (prevKey != null) {
+                // صفحة لاروزا تكرر الحلقة الأولى في الهيدر بدون موسم؛ نُبقي النسخة التي تحمل رقم الموسم.
+                if (!explicitSeason || prevKey.intValue() == key) continue;
+                outMap.remove(prevKey);
+            }
+            if (outMap.containsKey(key)) continue;
+            String label = season > 1 ? ("الموسم " + season + " · الحلقة " + n) : ("الحلقة " + n);
+            outMap.put(key, episodeObj(n, label, play));
+            urlKey.put(play, key);
+        }
+        JSONArray out = new JSONArray();
+        for (JSONObject ep : outMap.values()) out.put(ep);
+        return out;
+    }
+
+    /** حلقات مسلسل من صفحة العمل الأصلية (ماي سيد/توب سينما/لاروزا/أكوام). */
+    private JSONArray sourceEpisodes(String pageUrl, String title) throws Exception {
+        JSONArray out = new JSONArray();
+        if (pageUrl == null || pageUrl.isEmpty()) return out;
+        Object cached = cacheGet(EPS_CACHE, pageUrl, EPS_TTL);
+        if (cached != null) return new JSONArray(cached.toString());
+        String host = hostOfUrl(pageUrl);
+        if (host.contains("topcineema")) out = topcineemaEpisodes(pageUrl, title);
+        else if (host.contains("laroza")) out = larozaEpisodes(pageUrl);
+        else if (host.contains("akwam")) out = akwamEpisodesFromHtml(fetchSourcePage(pageUrl), pageUrl);
+        else out = myseedEpisodes(pageUrl, title);
         cachePut(EPS_CACHE, pageUrl, out.toString());
         return out;
     }
