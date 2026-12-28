@@ -18,8 +18,8 @@ KS_PASS = os.environ.get("TSHAML_KS_PASS", "")
 KS_ALIAS = "amirishamel"
 APP_PACKAGE = "com.mh.amirishamel"
 APP_LABEL = "الأميري شامل"
-APP_VERSION = "1.2.1"
-APP_VERSION_CODE = 11
+APP_VERSION = "1.2.2"
+APP_VERSION_CODE = 12
 APK_NAME = "AmiriShamel"
 
 ANDROID_NS = "http://schemas.android.com/apk/res/android"

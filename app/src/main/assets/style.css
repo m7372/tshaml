@@ -132,3 +132,16 @@ body[data-view="tv"] #playerTitle{font-size:1.2em}
   body[data-view="phone"] .pBtn{width:40px;height:40px}body[data-view="phone"] .pBtn svg{width:21px;height:21px}
 }
 #toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.92);color:#fff;padding:12px 22px;border-radius:999px;z-index:300;border:1px solid #444;max-width:92vw;text-align:center}
+
+/* ---------- watch history ---------- */
+#homeHistory{margin:16px 0}
+.histHead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.histHead h3{margin:0;font-size:1.1em}
+.histList{display:flex;flex-direction:column;gap:8px}
+.histItem{display:flex;align-items:center;gap:12px;width:100%;text-align:right;padding:10px;border-radius:12px;background:var(--card);border:1px solid var(--line)}
+.histItem img,.histIcon{width:52px;height:68px;max-width:52px;max-height:68px;border-radius:10px;object-fit:cover;background:var(--panel);flex:0 0 auto;display:flex;align-items:center;justify-content:center;font-size:28px}
+.histText{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.histText b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.98em}
+.histText small{color:var(--muted);font-size:.78em}
+.histBar{display:block;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
+.histBar u{display:block;height:100%;background:var(--acc);text-decoration:none}
