@@ -18,8 +18,8 @@ KS_PASS = os.environ.get("TSHAML_KS_PASS", "")
 KS_ALIAS = "amirishamel"
 APP_PACKAGE = "com.mh.amirishamel"
 APP_LABEL = "الأميري شامل"
-APP_VERSION = "1.1.7"
-APP_VERSION_CODE = 9
+APP_VERSION = "1.2.0"
+APP_VERSION_CODE = 10
 APK_NAME = "AmiriShamel"
 
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
@@ -294,17 +294,23 @@ def main():
     if os.path.exists(icon_b64):
         raw = base64.b64decode(open(icon_b64).read())
         for rel in ("icon.png", "app/src/main/assets/icon-512.png"):
-            with open(os.path.join(ROOT, rel), "wb") as f:
+            dst = os.path.join(ROOT, rel)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "wb") as f:
                 f.write(raw)
         try:
             from PIL import Image
             import io
             im = Image.open(io.BytesIO(raw)).convert("RGB").resize((192, 192))
             for rel in ("app/src/main/assets/icon-192.png", "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"):
-                im.save(os.path.join(ROOT, rel), optimize=True)
+                dst = os.path.join(ROOT, rel)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                im.save(dst, optimize=True)
         except Exception:
             for rel in ("app/src/main/assets/icon-192.png", "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"):
-                with open(os.path.join(ROOT, rel), "wb") as f:
+                dst = os.path.join(ROOT, rel)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                with open(dst, "wb") as f:
                     f.write(raw)
     sdk = args.sdk
     android_jar = os.path.join(sdk, "platform", "android-34", "android.jar")
@@ -394,6 +400,12 @@ def main():
          "--v1-signing-enabled", "true", "--v2-signing-enabled", "true", "--v3-signing-enabled", "true",
          "--out", signed, unsigned])
     run(["java", "-jar", apksigner_jar, "verify", "--verbose", "--print-certs", signed])
+    root_apk = os.path.join(ROOT, APK_NAME + ".apk")
+    try:
+        shutil.copy2(signed, root_apk)
+        print("copied root APK:", root_apk)
+    except Exception as e:
+        print("root copy skipped:", e)
     print("\nAPK ready:", signed, os.path.getsize(signed), "bytes")
 
 

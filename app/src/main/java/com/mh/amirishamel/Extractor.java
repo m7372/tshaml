@@ -17,11 +17,39 @@ public final class Extractor {
     private static final Pattern M3U8 = Pattern.compile("https?://[^\"'\\s\\\\<>]+?\\.m3u8[^\"'\\s\\\\<>]*");
     private static final Pattern MP4 = Pattern.compile("https?://[^\"'\\s\\\\<>]+?\\.mp4[^\"'\\s\\\\<>]*");
     private static final Pattern IFRAME = Pattern.compile("<iframe[^>]+src=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SOURCE = Pattern.compile("<source[^>]+src=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
 
     public static boolean isDirect(String u) {
-        String l = u.toLowerCase();
-        return l.contains(".m3u8") || l.contains(".mp4") || l.contains(".mpd")
-                || l.contains("mono.json") || l.matches(".*\\.ts(\\?.*)?$");
+        String l = u == null ? "" : u.toLowerCase();
+        int q = l.indexOf('?');
+        if (q >= 0) l = l.substring(0, q);
+        return l.contains(".m3u8") || l.contains(".m3u") || l.contains(".mp4") || l.contains(".mpd")
+                || l.contains(".webm") || l.contains(".mkv") || l.contains(".m4v") || l.contains(".mov")
+                || l.contains(".flv") || l.contains(".avi") || l.contains(".3gp") || l.contains("mono.json")
+                || l.endsWith(".ts") || l.endsWith(".mp3") || l.endsWith(".aac") || l.endsWith(".m4a");
+    }
+
+    private static String cleanUrl(String u) {
+        if (u == null) return "";
+        return u.trim().replace("\\/", "/").replace(" ", "%20").replace("\t", "%20");
+    }
+
+    private static String absolute(String base, String u) {
+        u = cleanUrl(u);
+        if (u.startsWith("//")) return "https:" + u;
+        if (u.startsWith("/")) {
+            try {
+                URI b = new URI(base);
+                return b.getScheme() + "://" + b.getHost() + u;
+            } catch (Exception e) { return u; }
+        }
+        return u;
+    }
+
+    private static String htmlUnescape(String s) {
+        if (s == null) return "";
+        return s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
+                .replace("&lt;", "<").replace("&gt;", ">");
     }
 
     public static Resolved resolve(String url, String ua) throws Exception {
@@ -38,8 +66,8 @@ public final class Extractor {
             if (referer == null || referer.isEmpty()) referer = url.substring(rr + 5).trim();
             url = url.substring(0, rr).trim();
         }
-        if (url.startsWith("//")) url = "https:" + url;
-        if (url.contains("mono.json")) url = url.replace("mono.json", "mono.m3u8");
+        url = absolute(url, url);
+        // مهم: mono.json في A2 ليس اسمًا خاطئًا؛ هو نفسه قائمة HLS صالحة (mono.m3u8 يعطي 404)
         String useUa = ua == null || ua.isEmpty() ? Api.BROWSER_UA : ua;
         if (isDirect(url)) return new Resolved(url, useUa, referer);
         Resolved v = vidaraApi(url, referer);
@@ -95,12 +123,20 @@ public final class Extractor {
             } catch (Exception ignored) {}
         }
         all = all + decoded.toString();
+        // <source src="..."> قد يحتوي مسافات داخل اسم الملف (مثل: G.O.A.T (2026).mp4)
+        Matcher sm = SOURCE.matcher(html);
+        while (sm.find()) {
+            String su = absolute(url, htmlUnescape(sm.group(1)));
+            if (su.startsWith("http") && (isDirect(su) || su.contains(".m3u8") || su.contains(".mpd") || su.contains("/stream"))) {
+                return new Resolved(su, Api.BROWSER_UA, url);
+            }
+        }
         Matcher f = M3U8.matcher(all);
-        if (f.find()) return new Resolved(f.group(), Api.BROWSER_UA, url);
+        if (f.find()) return new Resolved(cleanUrl(f.group()), Api.BROWSER_UA, url);
         f = Pattern.compile("https?://[^\"'\\s\\\\<>]+?\\.mpd[^\"'\\s\\\\<>]*").matcher(all);
-        if (f.find()) return new Resolved(f.group(), Api.BROWSER_UA, url);
+        if (f.find()) return new Resolved(cleanUrl(f.group()), Api.BROWSER_UA, url);
         f = MP4.matcher(all);
-        if (f.find()) return new Resolved(f.group(), Api.BROWSER_UA, url);
+        if (f.find()) return new Resolved(cleanUrl(f.group()), Api.BROWSER_UA, url);
         // doodstream/playmogo: /pass_md5/<id>/<token>
         Matcher pm = Pattern.compile("/pass_md5/([^\"'\\s]+)").matcher(all);
         if (pm.find()) {
@@ -119,9 +155,7 @@ public final class Extractor {
         if (depth < 3) {
             Matcher fr = IFRAME.matcher(html);
             while (fr.find()) {
-                String src = fr.group(1);
-                if (src.startsWith("//")) src = "https:" + src;
-                else if (src.startsWith("/")) src = uri.getScheme() + "://" + uri.getHost() + src;
+                String src = absolute(url, htmlUnescape(fr.group(1)));
                 if (!src.startsWith("http")) continue;
                 try { Resolved r = fromPage(src, url, depth + 1); if (r != null) return r; } catch (Exception ignored) {}
             }

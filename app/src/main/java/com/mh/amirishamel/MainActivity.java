@@ -402,10 +402,12 @@ public class MainActivity extends Activity {
             super.onBackPressed();
             return;
         }
-        web.evaluateJavascript("(window.__back && window.__back()) ? 'true' : 'false'", new android.webkit.ValueCallback<String>() {
+        // إرجاع boolean حقيقي: evaluateJavascript يعيد النتيجة JSON-encoded (أحيانًا بين علامات تنصيص)
+        web.evaluateJavascript("!!(window.__back && window.__back())", new android.webkit.ValueCallback<String>() {
             @Override
             public void onReceiveValue(String value) {
-                if (!"true".equals(value)) {
+                String v = value == null ? "" : value.replace("\"", "").trim();
+                if (!"true".equals(v)) {
                     try { finish(); } catch (Exception ignored) { }
                 }
             }

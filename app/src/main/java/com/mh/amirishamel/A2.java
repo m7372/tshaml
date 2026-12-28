@@ -38,7 +38,7 @@ public final class A2 {
     /** أقسام الأسطورة الخاصة بالترفيه: أفلام/مسلسلات/مسرحيات/أنمي — تظهر في الترفيه لا المباشر. */
     public static final Set<String> OSTORA_ENT_CATS = new HashSet<>();
     static {
-        String[] ids = {"18", "31", "19", "20", "28", "21", "30", "23", "6", "24"};
+        String[] ids = {"18", "31", "19", "20", "28", "21", "30", "23", "6", "24", "26", "10", "34"};
         for (String id : ids) OSTORA_ENT_CATS.add(id);
     }
 
@@ -182,11 +182,13 @@ public final class A2 {
     }
 
     public static boolean isDirectStream(String u) {
-        String l = u.toLowerCase();
+        String l = u == null ? "" : u.toLowerCase();
         int q = l.indexOf('?'); if (q >= 0) l = l.substring(0, q);
-        return l.endsWith(".m3u8") || l.endsWith(".mpd") || l.endsWith(".mp4")
-                || l.endsWith(".ts") || l.endsWith("mono.json") || l.contains(".m3u8")
-                || l.contains(".mpd") || l.contains(".mp4");
+        return l.endsWith(".m3u8") || l.endsWith(".m3u") || l.endsWith(".mpd") || l.endsWith(".mp4")
+                || l.endsWith(".webm") || l.endsWith(".mkv") || l.endsWith(".m4v") || l.endsWith(".mov")
+                || l.endsWith(".flv") || l.endsWith(".avi") || l.endsWith(".3gp")
+                || l.endsWith(".ts") || l.endsWith(".mp3") || l.endsWith(".aac") || l.endsWith(".m4a")
+                || l.endsWith("mono.json") || l.contains(".m3u8") || l.contains(".mpd") || l.contains(".mp4");
     }
 
     private static String hostOf(String u) {
@@ -195,7 +197,7 @@ public final class A2 {
     }
 
     private static final Pattern KV = Pattern.compile(
-            "<span class=\"k\">(.*?)</span><div class=\"v\"[^>]*><code>(.*?)</code>", Pattern.DOTALL);
+            "<span class=\"k\">(.*?)</span>\\s*<div class=\"v\"[^>]*>\\s*<code[^>]*>(.*?)</code>", Pattern.DOTALL);
 
     /** صفحة قناة: اسم + صورة + سيرفرات بجودات وروابط وهيدرز. */
     public static JSONObject channelDetail(String html) throws Exception {

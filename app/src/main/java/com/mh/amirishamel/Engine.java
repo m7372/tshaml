@@ -95,7 +95,7 @@ public class Engine {
             byte[] buf = new byte[16384];
             int n;
             int total = 0;
-            while ((n = in.read(buf)) > 0) {
+            while ((n = in.read(buf)) != -1) {
                 total += n;
                 if (total > max) break;
                 bos.write(buf, 0, n);
@@ -395,12 +395,18 @@ public class Engine {
                 } catch (Exception ignored) { }
             }
         }
-        JSONObject out = remote != null ? new JSONObject(remote.toString()) : new JSONObject(local.toString());
-        if (remote != null) {
-            if (!out.has("upcoming") && local.has("upcoming")) out.put("upcoming", local.get("upcoming"));
-            if (!out.has("releaseNotes") && local.has("releaseNotes")) out.put("releaseNotes", local.get("releaseNotes"));
-            if (!out.has("apkUrl") || out.optString("apkUrl", "").isEmpty()) out.put("apkUrl", local.optString("apkUrl", ""));
-            if (!out.has("repoUrl") || out.optString("repoUrl", "").isEmpty()) out.put("repoUrl", local.optString("repoUrl", ""));
+        int localCode = local.optInt("versionCode", Core.APP_VERSION_CODE);
+        int remoteCode = remote != null ? remote.optInt("versionCode", -1) : -1;
+        // لا نسمح لملف تحديث قديم (أو كاش قديم) أن يخفي الإصدار الأحدث المدمج في التطبيق
+        boolean useRemote = remote != null && remoteCode >= localCode;
+        JSONObject base = useRemote ? remote : local;
+        JSONObject alt = useRemote ? local : remote;
+        JSONObject out = new JSONObject(base.toString());
+        if (alt != null) {
+            if (!out.has("upcoming") && alt.has("upcoming")) out.put("upcoming", alt.get("upcoming"));
+            if (!out.has("releaseNotes") && alt.has("releaseNotes")) out.put("releaseNotes", alt.get("releaseNotes"));
+            if (!out.has("apkUrl") || out.optString("apkUrl", "").isEmpty()) out.put("apkUrl", alt.optString("apkUrl", ""));
+            if (!out.has("repoUrl") || out.optString("repoUrl", "").isEmpty()) out.put("repoUrl", alt.optString("repoUrl", ""));
         }
         int curCode = Core.APP_VERSION_CODE;
         int latestCode = out.optInt("versionCode", curCode);
@@ -428,7 +434,7 @@ public class Engine {
             HttpURLConnection c = null;
             try {
                 c = (HttpURLConnection) new URL(cur).openConnection();
-                Api.relax(c);
+                Api.relax(c, cur);
                 c.setInstanceFollowRedirects(false);
                 c.setConnectTimeout(7000);
                 c.setReadTimeout(13000);
@@ -491,9 +497,15 @@ public class Engine {
         Upstream lastUp = null;
         for (int i = 0; i < list.size(); i++) {
             Map<String, String> h = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-            h.putAll(headers);
+            if (headers != null) h.putAll(headers);
             h.put("User-Agent", list.get(i));
-            Upstream up = fetch(url, h, range);
+            Upstream up;
+            try {
+                up = fetch(url, h, range);
+            } catch (Exception ex) {
+                if (lastUp != null) return lastUp;
+                throw ex;
+            }
             if (up.code < 400) {
                 closeUpstream(lastUp);
                 return up;
@@ -514,7 +526,7 @@ public class Engine {
         byte[] buf = new byte[16384];
         int n;
         int total = 0;
-        while ((n = in.read(buf)) > 0) {
+        while ((n = in.read(buf)) != -1) {
             total += n;
             if (total > max) break;
             bos.write(buf, 0, n);
@@ -568,6 +580,18 @@ public class Engine {
         }
     }
 
+    private static boolean looksLikeMpd(byte[] head, int n) {
+        if (n <= 0) return false;
+        try {
+            String s = new String(head, 0, n, "UTF-8");
+            int i = 0;
+            while (i < s.length() && (s.charAt(i) == '\uFEFF' || s.charAt(i) == ' ' || s.charAt(i) == '\n'
+                    || s.charAt(i) == '\r' || s.charAt(i) == '\t')) i++;
+            String rest = s.substring(i);
+            return rest.startsWith("<?xml") && rest.contains("<MPD") || rest.startsWith("<MPD");
+        } catch (Exception e) { return false; }
+    }
+
     private static final Set<String> FORWARD_HEADERS = new LinkedHashSet<>();
     static {
         FORWARD_HEADERS.add("user-agent");
@@ -617,13 +641,13 @@ public class Engine {
         try {
             up = fetchWithFallback(uParam, headers, range);
             String lowType = up.contentType.toLowerCase(Locale.ROOT);
-            BufferedInputStream bin = new BufferedInputStream(up.stream, 16384);
-            bin.mark(128);
-            byte[] head = new byte[64];
+            BufferedInputStream bin = new BufferedInputStream(up.stream, 32768);
+            bin.mark(2048);
+            byte[] head = new byte[512];
             int hn = readHead(bin, head);
             bin.reset();
             boolean hls = up.code < 400 && (lowType.contains("mpegurl") || lowType.contains("m3u8") || looksLikeM3u8(head, hn));
-            boolean mpd = up.code < 400 && !hls && (lowType.contains("dash+xml") || uParam.toLowerCase(Locale.ROOT).contains(".mpd"));
+            boolean mpd = up.code < 400 && !hls && (lowType.contains("dash+xml") || uParam.toLowerCase(Locale.ROOT).contains(".mpd") || looksLikeMpd(head, hn));
             if (mpd) {
                 String text = readAllText(bin, MAX_PLAYLIST);
                 try { bin.close(); } catch (Exception ignored) { }
@@ -707,7 +731,13 @@ public class Engine {
         int q = p.indexOf('?');
         if (q >= 0) p = p.substring(0, q);
         if (p.endsWith(".mp3")) return "audio/mpeg";
-        if (p.endsWith(".mp4")) return "video/mp4";
+        if (p.endsWith(".aac") || p.endsWith(".m4a")) return "audio/mp4";
+        if (p.endsWith(".mp4") || p.endsWith(".m4v")) return "video/mp4";
+        if (p.endsWith(".webm")) return "video/webm";
+        if (p.endsWith(".mkv")) return "video/x-matroska";
+        if (p.endsWith(".mov")) return "video/quicktime";
+        if (p.endsWith(".flv")) return "video/x-flv";
+        if (p.endsWith(".avi")) return "video/x-msvideo";
         if (p.endsWith(".ts")) return "video/mp2t";
         if (p.endsWith(".m4s")) return "video/iso.segment";
         if (p.endsWith(".m3u8")) return "application/vnd.apple.mpegurl";

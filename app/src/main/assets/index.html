@@ -18,7 +18,7 @@
   <div class="topIcons">
     <button id="viewBtn" class="iconBtn focusable" title="طريقة العرض: جوال / شاشة">📱</button>
     <button id="themeBtn" class="iconBtn focusable" title="الوضع: داكن / أبيض / هادئ">🌙</button>
-    <button id="refreshBtn" class="iconBtn focusable" title="تحديث المضاف حديثًا فقط">⟳</button>
+    <button id="refreshBtn" class="iconBtn focusable" title="تحديث المحتوى الحالي">⟳</button>
     <button id="updatesBtn" class="iconBtn focusable" title="التحديثات">⬇</button>
   </div>
 </header>
@@ -27,7 +27,7 @@
   <section id="view-home" class="view">
     <div class="homeCards">
       <button class="homeCard focusable" data-go="live"><span class="hcIcon">📺</span><b>مباشر</b><small id="liveCount">قنوات مباشرة من باقات A2</small></button>
-      <button class="homeCard focusable" data-go="ent"><span class="hcIcon">🎬</span><b>ترفيه</b><small>أفلام ومسلسلات ومسرحيات من A2</small></button>
+      <button class="homeCard focusable" data-go="ent"><span class="hcIcon">🎬</span><b>ترفيه</b><small>أفلام ومسلسلات ومسرحيات وبرامج من A2</small></button>
     </div>
     <div id="homeUpdates" class="panel"></div>
   </section>
@@ -46,7 +46,7 @@
 
   <section id="view-ent" class="view hidden">
     <div class="toolbar">
-      <input id="entSearch" class="search focusable" type="search" placeholder="ابحث عن فيلم أو مسلسل...">
+      <input id="entSearch" class="search focusable" type="search" placeholder="ابحث عن فيلم أو مسلسل أو برنامج...">
       <div id="entSources" class="chips"></div>
     </div>
     <div id="entTypes" class="chips"></div>
@@ -81,23 +81,77 @@
 </div>
 
 <div id="player" class="hidden">
-  <video id="video" playsinline preload="none"></video>
+  <video id="video" playsinline webkit-playsinline preload="none"></video>
   <div id="playerTop">
-    <div id="playerTitle"></div>
-    <div id="playerQuality" class="qBadge"></div>
+    <div class="pTitleWrap">
+      <div id="playerTitle"></div>
+      <div id="playerSub"></div>
+    </div>
+    <span id="playerLive" class="pBadge live hidden"><i></i> مباشر</span>
+    <span id="playerQuality" class="pBadge hidden"></span>
+    <button id="pClose" class="pClose focusable" title="إغلاق المشغل" aria-label="إغلاق المشغل">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
   </div>
-  <div id="playerMsg"></div>
-  <div id="playerBar">
-    <button class="pBtn focusable" id="pPlay" title="تشغيل / إيقاف">⏯</button>
-    <button class="pBtn focusable" id="pStretch" title="تمديد الشاشة">⛶</button>
-    <button class="pBtn focusable" id="pQualities" title="الجودات">⚙</button>
-    <button class="pBtn focusable" id="pAudio" title="المسارات الصوتية">🔊</button>
-    <button class="pBtn focusable" id="pGroup" title="الباقة والمجموعة">📂</button>
-    <button class="pBtn focusable" id="pSources" title="المصادر">🛰</button>
-    <button class="pBtn focusable hidden" id="pEpisodes" title="باقي الحلقات">🎞</button>
-    <button class="pBtn focusable" id="pClose" title="إغلاق">✕</button>
+
+  <button id="pBigPlay" class="pBigPlay focusable" title="تشغيل / إيقاف" aria-label="تشغيل أو إيقاف">
+    <svg viewBox="0 0 24 24" width="46" height="46" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+  </button>
+
+  <div id="pLoading" class="hidden">
+    <span class="spinner"></span>
+    <span id="pLoadingText"></span>
   </div>
-  <input id="pSeek" class="hidden" type="range" min="0" max="1000" value="0">
+
+  <div id="playerBottom">
+    <div class="seekRow">
+      <span id="pCur" class="time">0:00</span>
+      <div class="seekWrap">
+        <div id="pBuf" class="seekBuf"></div>
+        <input id="pSeek" type="range" min="0" max="1000" step="1" value="0" aria-label="موضع التشغيل">
+      </div>
+      <span id="pDur" class="time">0:00</span>
+    </div>
+    <div id="playerBar">
+      <button class="pBtn focusable" id="pPlay" title="تشغيل / إيقاف" aria-label="تشغيل أو إيقاف">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+      </button>
+      <button class="pBtn focusable" id="pRew" title="رجوع 10 ثوان" aria-label="رجوع 10 ثوان">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9l5 4"/><path d="M6 9h7a6 6 0 1 1 0 12h-2"/><text x="10.2" y="16.4" font-size="6.3" fill="currentColor" stroke="none" font-family="Arial" font-weight="700">10</text></svg>
+      </button>
+      <button class="pBtn focusable" id="pFwd" title="تقديم 10 ثوان" aria-label="تقديم 10 ثوان">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5l5 4-5 4"/><path d="M18 9h-7a6 6 0 1 0 0 12h2"/><text x="7.4" y="16.4" font-size="6.3" fill="currentColor" stroke="none" font-family="Arial" font-weight="700">10</text></svg>
+      </button>
+      <button class="pBtn focusable" id="pMute" title="كتم / إلغاء الكتم" aria-label="كتم الصوت">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 1-1.5 3.35V8.65A4.5 4.5 0 0 1 16.5 12zm0-7.9v2.1a7.5 7.5 0 0 1 0 11.6v2.1a9.5 9.5 0 0 0 0-15.8z"/></svg>
+      </button>
+      <button class="pBtn focusable" id="pSpeed" title="سرعة التشغيل" aria-label="سرعة التشغيل">
+        <span id="pSpeedLabel" class="pText">1x</span>
+      </button>
+      <button class="pBtn focusable" id="pSubtitles" title="الترجمات" aria-label="الترجمات">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M6.5 14h4M13 14h4.5M6.5 10.5h4M13 10.5h4.5" stroke-linecap="round"/></svg>
+      </button>
+      <button class="pBtn focusable" id="pStretch" title="أبعاد العرض" aria-label="أبعاد العرض">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
+      </button>
+      <button class="pBtn focusable" id="pQualities" title="الجودات" aria-label="الجودات">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="8" cy="18" r="2" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button class="pBtn focusable" id="pAudio" title="المسارات الصوتية" aria-label="المسارات الصوتية">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4h3l4 3V7l-4 3H4z"/><path d="M15 9.5a4 4 0 0 1 0 5M17.5 7a7.5 7.5 0 0 1 0 10"/></svg>
+      </button>
+      <button class="pBtn focusable" id="pGroup" title="الباقة والمجموعة" aria-label="الباقة والمجموعة">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M8 4v16M12 9h5M12 13h5"/></svg>
+      </button>
+      <button class="pBtn focusable" id="pSources" title="مصادر التشغيل" aria-label="مصادر التشغيل">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16v12H4zM7 7V4h10v3"/><path d="M8 12h8M8 15h5"/></svg>
+      </button>
+      <button class="pBtn focusable hidden" id="pEpisodes" title="الحلقات" aria-label="الحلقات">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 5v14M3 9h4M3 15h4M10 10l4 2-4 2z" fill="currentColor"/></svg>
+      </button>
+    </div>
+  </div>
+
   <div id="pMenu" class="hidden"></div>
 </div>
 

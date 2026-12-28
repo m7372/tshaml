@@ -51,12 +51,29 @@ public final class Api {
         return lenientFactory;
     }
 
+    static boolean strictHost(String url) {
+        try {
+            String h = new URL(url).getHost();
+            if (h == null) return false;
+            h = h.toLowerCase();
+            return h.equals("github.com") || h.endsWith(".github.com")
+                    || h.equals("githubusercontent.com") || h.endsWith(".githubusercontent.com")
+                    || h.endsWith(".github.io");
+        } catch (Exception e) { return false; }
+    }
+
     static void relax(HttpURLConnection c) {
         if (c instanceof HttpsURLConnection) {
             SSLSocketFactory f = lenient();
             if (f != null) ((HttpsURLConnection) c).setSSLSocketFactory(f);
             ((HttpsURLConnection) c).setHostnameVerifier(ANY_HOST);
         }
+    }
+
+    /** لا نرخي TLS لمواقع GitHub حتى لا يستطيع وسيط الحقن في بيانات التحديث/APK. */
+    static void relax(HttpURLConnection c, String url) {
+        if (strictHost(url)) return;
+        relax(c);
     }
 
     public static String enc(String s) {
@@ -76,7 +93,7 @@ public final class Api {
 
     public static String fetch(String url, Map<String, String> headers) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        relax(c);
+        relax(c, url);
         c.setConnectTimeout(12000);
         c.setReadTimeout(25000);
         c.setInstanceFollowRedirects(true);
@@ -95,34 +112,45 @@ public final class Api {
         int code = c.getResponseCode();
         InputStream in = code >= 200 && code < 300 ? c.getInputStream() : c.getErrorStream();
         if (in == null) throw new IOException("HTTP " + code);
-        String body = readStream(in);
-        if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
-        return body;
+        try {
+            String body = readStream(in);
+            if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+            return body;
+        } finally {
+            try { c.disconnect(); } catch (Exception ignored) { }
+        }
     }
 
     public static String postJson(String url, String json, Map<String, String> headers) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        relax(c);
+        relax(c, url);
         c.setConnectTimeout(12000); c.setReadTimeout(25000);
         c.setRequestMethod("POST"); c.setDoOutput(true);
         c.setRequestProperty("User-Agent", BROWSER_UA);
         c.setRequestProperty("Content-Type", "application/json");
         c.setRequestProperty("Accept", "application/json, */*");
         if (headers != null) for (Map.Entry<String, String> h : headers.entrySet()) c.setRequestProperty(h.getKey(), h.getValue());
-        try (OutputStream o = c.getOutputStream()) { o.write(json.getBytes(StandardCharsets.UTF_8)); }
-        int code = c.getResponseCode();
-        InputStream in = code >= 200 && code < 300 ? c.getInputStream() : c.getErrorStream();
-        if (in == null) throw new IOException("HTTP " + code);
-        String body = readStream(in);
-        if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
-        return body;
+        try {
+            try (OutputStream o = c.getOutputStream()) { o.write(json.getBytes(StandardCharsets.UTF_8)); }
+            int code = c.getResponseCode();
+            InputStream in = code >= 200 && code < 300 ? c.getInputStream() : c.getErrorStream();
+            if (in == null) throw new IOException("HTTP " + code);
+            String body = readStream(in);
+            if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+            return body;
+        } finally {
+            try { c.disconnect(); } catch (Exception ignored) { }
+        }
     }
 
     private static String readStream(InputStream in) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buf = new byte[16384]; int n;
-        while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
-        in.close();
-        return out.toString("UTF-8");
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384]; int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            return out.toString("UTF-8");
+        } finally {
+            try { in.close(); } catch (Exception ignored) { }
+        }
     }
 }
