@@ -12,7 +12,7 @@ public class SourceRulesTest {
   eq(absolute.invoke(null,"https://e.test/watch.html","//cdn.test/film.mp4"),"https://cdn.test/film.mp4");
   Method clean=Extractor.class.getDeclaredMethod("cleanUrl",String.class);clean.setAccessible(true);
   eq(clean.invoke(null,"https://e.test/a.mp4?t=1&amp;b=2"),"https://e.test/a.mp4?t=1&b=2");
-  eq(Core.APP_VERSION,"1.2.4");
+  eq(Core.APP_VERSION,"1.2.5");
   System.out.println("PASS five-day cache, hidden sources, relative URLs, preserved port, HTML URL decoding, version");
  }
  static void eq(Object got,Object expected){if(!expected.equals(got))throw new AssertionError(got+" != "+expected);}

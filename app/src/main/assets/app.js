@@ -33,9 +33,9 @@ for(var i=0;i<tabBtns.length;i++)(function(b){b.onclick=function(){showTab(b.dat
 var goBtns=document.querySelectorAll("[data-go]");
 for(var i=0;i<goBtns.length;i++)(function(b){b.onclick=function(){showTab(b.dataset.go)}})(goBtns[i]);
 
-/* ---------- A2 only: live packages + entertainment servers ---------- */
-var PACKAGES=[["genral","جنرال TV"],["tod","TOD"],["ostora","الأسطورة"],["aymane","ايمن TV"]];
-var SERVERS=[["myseed","ماي سيد"],["akwam","أكوام"],["topcineema","توب سينما"],["laroza","لاروزا"],["aylol","أيلول"]];
+/* ---------- A2 live packages + entertainment servers, plus الوي TV (aloytv.video) ---------- */
+var PACKAGES=[["genral","جنرال TV"],["tod","TOD"],["ostora","الأسطورة"],["aymane","ايمن TV"],["aloytv","الوي TV"]];
+var SERVERS=[["myseed","ماي سيد"],["akwam","أكوام"],["topcineema","توب سينما"],["laroza","لاروزا"],["aylol","أيلول"],["aloytv","الوي TV"]];
 function pkgName(p){for(var i=0;i<PACKAGES.length;i++)if(PACKAGES[i][0]===p)return PACKAGES[i][1];return p}
 function srvName(s){for(var i=0;i<SERVERS.length;i++)if(SERVERS[i][0]===s)return SERVERS[i][1];return s}
 function initials(n){var p=String(n||"?").trim().split(/\s+/);return (p[0]?p[0][0]:"?")+(p[1]?p[1][0]:"")}
@@ -313,7 +313,7 @@ function streamRank(s){var u=String(s&&s.url||"").toLowerCase();
   return 2;}
 function sortServers(sv){return (sv||[]).slice().sort(function(a,b){return streamRank(a)-streamRank(b)})}
 function isDirectUrl(u){var l=String(u||"").toLowerCase();return l.indexOf(".m3u8")>=0||l.indexOf(".m3u")>=0||l.indexOf(".mpd")>=0||
-  l.indexOf(".mp4")>=0||l.indexOf(".webm")>=0||l.indexOf(".mkv")>=0||l.indexOf(".m4v")>=0||l.indexOf(".mov")>=0||
+  /\.mp4(?![a-z])/.test(l)||l.indexOf(".webm")>=0||l.indexOf(".mkv")>=0||l.indexOf(".m4v")>=0||l.indexOf(".mov")>=0||
   l.indexOf(".3gp")>=0||l.indexOf(".flv")>=0||l.indexOf(".avi")>=0||l.indexOf("mono.json")>=0||/\.ts(\?|$)/.test(l)||/\.(mp3|aac|m4a)(\?|$)/.test(l)}
 
 /* ---------- playback helpers ---------- */

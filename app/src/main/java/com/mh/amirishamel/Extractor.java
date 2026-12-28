@@ -15,7 +15,10 @@ public final class Extractor {
 
     private static final Pattern PACKED = Pattern.compile("\\}\\('(.*?)',\\s*(\\d+),\\s*(\\d+),\\s*'(.*?)'\\.split\\('\\|'\\)", Pattern.DOTALL);
     private static final Pattern M3U8 = Pattern.compile("https?://[^\"'\\s\\\\<>]+?\\.m3u8[^\"'\\s\\\\<>]*");
-    private static final Pattern MP4 = Pattern.compile("https?://[^\"'\\s\\\\<>]+?\\.mp4[^\"'\\s\\\\<>]*");
+    // (?![a-zA-Z]) حتى لا يُحسب نطاق مثل www.mp4upload.com رابط فيديو
+    private static final Pattern MP4 = Pattern.compile("https?://[^\"'\\s\\\\<>]+?\\.mp4(?![a-zA-Z])[^\"'\\s\\\\<>]*");
+    /** روابط بدون بروتوكول مثل mixdrop: wurl="//a-delivery.mxcontent.net/v2/x.mp4?s=..." */
+    private static final Pattern REL_MEDIA = Pattern.compile("(?<![:\\w/])//[A-Za-z0-9.-]+\\.[A-Za-z]{2,}/[^\"'\\s\\\\<>]+?\\.(?:m3u8|mp4)(?![a-zA-Z])[^\"'\\s\\\\<>]*");
     private static final Pattern IFRAME = Pattern.compile("<iframe[^>]+src=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
     private static final Pattern SOURCE = Pattern.compile("<source[^>]+src=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
     private static final Pattern WATCH = Pattern.compile("<a[^>]+href=[\"']([^\"']*(?:/watch/|watch\\.php\\?|/watch\\?)[^\"']*)[\"']", Pattern.CASE_INSENSITIVE);
@@ -24,10 +27,21 @@ public final class Extractor {
         String l = u == null ? "" : u.toLowerCase();
         int q = l.indexOf('?');
         if (q >= 0) l = l.substring(0, q);
-        return l.contains(".m3u8") || l.contains(".m3u") || l.contains(".mp4") || l.contains(".mpd")
+        return l.contains(".m3u8") || l.contains(".m3u") || hasMp4(l) || l.contains(".mpd")
                 || l.contains(".webm") || l.contains(".mkv") || l.contains(".m4v") || l.contains(".mov")
                 || l.contains(".flv") || l.contains(".avi") || l.contains(".3gp") || l.contains("mono.json")
                 || l.endsWith(".ts") || l.endsWith(".mp3") || l.endsWith(".aac") || l.endsWith(".m4a");
+    }
+
+    /** ".mp4" كامتداد فقط، لا كجزء من نطاق مثل mp4upload.com */
+    static boolean hasMp4(String l) {
+        int i = l.indexOf(".mp4");
+        while (i >= 0) {
+            int j = i + 4;
+            if (j >= l.length() || !Character.isLetter(l.charAt(j))) return true;
+            i = l.indexOf(".mp4", j);
+        }
+        return false;
     }
 
     private static String cleanUrl(String u) {
@@ -51,6 +65,9 @@ public final class Extractor {
         }
         return sb.toString();
     }
+
+    /** ترميز الأحرف العربية في روابط الصور/الصفحات حتى تفتح في WebView القديم. */
+    public static String encodeUrl(String raw) { return encodeNonAscii(raw); }
 
     private static String absolute(String base, String u) {
         u = cleanUrl(u);
@@ -150,6 +167,8 @@ public final class Extractor {
         if (f.find()) return new Resolved(cleanUrl(f.group()), Api.BROWSER_UA, url);
         f = MP4.matcher(all);
         if (f.find()) return new Resolved(cleanUrl(f.group()), Api.BROWSER_UA, url);
+        f = REL_MEDIA.matcher(all);
+        if (f.find()) return new Resolved("https:" + cleanUrl(f.group()), Api.BROWSER_UA, url);
         // doodstream/playmogo: /pass_md5/<id>/<token>
         Matcher pm = Pattern.compile("/pass_md5/([^\"'\\s]+)").matcher(all);
         if (pm.find()) {

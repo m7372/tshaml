@@ -148,6 +148,16 @@ public class Engine {
     private JSONObject apiA2Cats(Uri u) throws Exception {
         A2.init(ctx);
         String p = q(u, "p");
+        if (Aloy.ID.equals(p)) {
+            Aloy.init(ctx);
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("package", p);
+            // الوي TV ليس فيه أقسام ترفيه داخل المباشر؛ أفلامه ومسلسلاته في قسم الترفيه
+            o.put("cats", "ent".equals(q(u, "for")) ? new JSONArray() : Aloy.liveCats("1".equals(q(u, "force"))));
+            o.put("error", "");
+            return o;
+        }
         if (!A2.isPackage(p)) throw new IOException("باقة غير صالحة");
         String html = A2.page("t=live&p=" + p, "1".equals(q(u, "force")));
         JSONArray cats = A2.cards(html);
@@ -171,6 +181,14 @@ public class Engine {
         String p = q(u, "p");
         String c = q(u, "c");
         String sub = q(u, "sub");
+        if (Aloy.ID.equals(p)) {
+            Aloy.init(ctx);
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("items", Aloy.liveItems(c, "1".equals(q(u, "force"))));
+            o.put("error", "");
+            return o;
+        }
         if (!A2.isPackage(p) || c.isEmpty()) throw new IOException("قسم غير صالح");
         String query = "t=live&p=" + p + "&c=" + Api.enc(c)
                 + (sub.isEmpty() ? "" : "&sub=" + Api.enc(sub));
@@ -188,12 +206,18 @@ public class Engine {
         String c = q(u, "c");
         String sub = q(u, "sub");
         String ch = q(u, "ch");
-        if (!A2.isPackage(p) || ch.isEmpty()) throw new IOException("قناة غير صالحة");
-        String query = "t=live&p=" + p + "&c=" + Api.enc(c)
-                + (sub.isEmpty() ? "" : "&sub=" + Api.enc(sub)) + "&ch=" + Api.enc(ch);
-        // روابط القنوات فيها توكنات مرتبطة بالوقت/العنوان: تُجلب طازجة دائمًا
-        String html = A2.page(query, true);
-        JSONObject o = A2.channelDetail(html);
+        JSONObject o;
+        if (Aloy.ID.equals(p)) {
+            if (ch.isEmpty()) throw new IOException("قناة غير صالحة");
+            o = Aloy.liveChannel(ch);
+        } else {
+            if (!A2.isPackage(p) || ch.isEmpty()) throw new IOException("قناة غير صالحة");
+            String query = "t=live&p=" + p + "&c=" + Api.enc(c)
+                    + (sub.isEmpty() ? "" : "&sub=" + Api.enc(sub)) + "&ch=" + Api.enc(ch);
+            // روابط القنوات فيها توكنات مرتبطة بالوقت/العنوان: تُجلب طازجة دائمًا
+            String html = A2.page(query, true);
+            o = A2.channelDetail(html);
+        }
         JSONArray servers = o.optJSONArray("servers");
         if (servers != null) {
             for (int i = 0; i < servers.length(); i++) {
@@ -216,6 +240,14 @@ public class Engine {
         String t = q(u, "t");
         String s = q(u, "s");
         if (!"movies".equals(t) && !"series".equals(t)) throw new IOException("نوع غير صالح");
+        if (Aloy.ID.equals(s)) {
+            Aloy.init(ctx);
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("items", Aloy.entList(t, "1".equals(q(u, "force"))));
+            o.put("error", "");
+            return o;
+        }
         if (!A2.isServer(s)) throw new IOException("سيرفر غير صالح");
         String html = A2.page("t=" + t + "&s=" + s, "1".equals(q(u, "force")));
         JSONObject o = new JSONObject();
@@ -230,6 +262,16 @@ public class Engine {
         String t = q(u, "t");
         String s = q(u, "s");
         String uu = q(u, "u");
+        if (Aloy.ID.equals(s) && ("movies".equals(t) || "series".equals(t)) && !uu.isEmpty()) {
+            Aloy.init(ctx);
+            JSONObject o = Aloy.entDetail(t, uu, "1".equals(q(u, "force")));
+            JSONObject headers = new JSONObject();
+            headers.put("User-Agent", Api.BROWSER_UA);
+            headers.put("Referer", Aloy.BASE + "/");
+            o.put("h", Core.b64Url(headers.toString()));
+            o.put("ok", true);
+            return o;
+        }
         if ((!"movies".equals(t) && !"series".equals(t)) || !A2.isServer(s) || uu.isEmpty()) {
             throw new IOException("عمل غير صالح");
         }
@@ -626,7 +668,8 @@ public class Engine {
         boolean fresh = "1".equals(q(u, "fresh"));
         Extractor.Resolved r = fresh ? null : (Extractor.Resolved) cacheGet(RESOLVE_CACHE, ck, RESOLVE_TTL);
         if (r == null) {
-            r = Extractor.resolve(url, Api.BROWSER_UA, referer);
+            // صفحة فيلم/حلقة من الوي TV: نجرب سيرفراتها بالترتيب ونرجع أول بث يرد فعلًا
+            r = Aloy.isPostUrl(url) ? Aloy.resolvePost(url) : Extractor.resolve(url, Api.BROWSER_UA, referer);
             if (r != null) cachePut(RESOLVE_CACHE, ck, r);
         }
         if (r == null) throw new IOException("تعذر استخراج البث من هذا الرابط");

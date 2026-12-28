@@ -189,7 +189,7 @@ public final class A2 {
                 || l.endsWith(".webm") || l.endsWith(".mkv") || l.endsWith(".m4v") || l.endsWith(".mov")
                 || l.endsWith(".flv") || l.endsWith(".avi") || l.endsWith(".3gp")
                 || l.endsWith(".ts") || l.endsWith(".mp3") || l.endsWith(".aac") || l.endsWith(".m4a")
-                || l.endsWith("mono.json") || l.contains(".m3u8") || l.contains(".mpd") || l.contains(".mp4");
+                || l.endsWith("mono.json") || l.contains(".m3u8") || l.contains(".mpd") || Extractor.hasMp4(l);
     }
 
     private static String hostOf(String u) {
