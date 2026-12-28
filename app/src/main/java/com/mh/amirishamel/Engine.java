@@ -526,8 +526,9 @@ public class Engine {
                 if (dec.contains("/series/")) continue;
                 String txt = A2.stripTags(em.group(2));
                 java.util.regex.Matcher nm = java.util.regex.Pattern.compile("الحلقة\\s*(\\d+)").matcher(txt);
-                if (!nm.find()) nm = java.util.regex.Pattern.compile("/الحلقة-(\\d+)").matcher(dec);
-                if (!nm.find()) continue;
+                boolean found = nm.find();
+                if (!found) { nm = java.util.regex.Pattern.compile("/الحلقة-(\\d+)").matcher(dec); found = nm.find(); }
+                if (!found) continue;
                 int n;
                 try { n = Integer.parseInt(nm.group(1)); } catch (Exception e) { continue; }
                 if (n < 1 || n > 2000) continue;
@@ -991,8 +992,9 @@ public class Engine {
                 mime = "audio/mpeg";
             } else if (hn >= 2 && (head[0] & 0xFF) == 0xFF && ((head[1] & 0xE0) == 0xE0)) {
                 mime = "audio/mpeg";
-            } else if (mime.toLowerCase(Locale.ROOT).startsWith("text/html") || mime.toLowerCase(Locale.ROOT).startsWith("image/png")) {
-                mime = "video/mp2t";
+            } else if (mime.toLowerCase(Locale.ROOT).startsWith("text/html") || mime.toLowerCase(Locale.ROOT).startsWith("image/")) {
+                closeUpstream(up);
+                return simple(502, "Bad Gateway", "text/plain", "المصدر أرجع صفحة أو صورة وليس بث فيديو");
             } else if (mime.isEmpty() || "application/octet-stream".equalsIgnoreCase(mime)) {
                 mime = guessMime(uParam);
             }
@@ -1030,7 +1032,9 @@ public class Engine {
         int q = p.indexOf('?');
         if (q >= 0) p = p.substring(0, q);
         if (p.endsWith(".mp3")) return "audio/mpeg";
-        if (p.endsWith(".aac") || p.endsWith(".m4a")) return "audio/mp4";
+        if (p.endsWith(".aac")) return "audio/aac";
+        if (p.endsWith(".m4a")) return "audio/mp4";
+        if (p.endsWith(".3gp")) return "video/3gpp";
         if (p.endsWith(".mp4") || p.endsWith(".m4v")) return "video/mp4";
         if (p.endsWith(".webm")) return "video/webm";
         if (p.endsWith(".mkv")) return "video/x-matroska";

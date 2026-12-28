@@ -31,28 +31,28 @@ main{padding:16px;max-width:1600px;margin:0 auto}
 .search{width:100%;padding:13px 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--txt);font:inherit}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:4px 2px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
-.chip{flex:0 0 auto;padding:8px 16px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-weight:600}
+.chip{flex:0 0 auto;padding:6px 12px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-weight:600}
 .chip.on{background:var(--acc);color:var(--accTxt);border-color:var(--acc)}
 .groups{margin-bottom:12px}
-.grid{display:grid;gap:12px}
-body[data-view="phone"] .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
-body[data-view="tv"] .grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
-.card{overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px;text-align:center;min-height:104px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+.grid{display:grid;gap:8px}
+body[data-view="phone"] .grid{grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}
+body[data-view="tv"] .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.card{overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:8px;text-align:center;min-height:82px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}
 .card .ini{width:52px;height:52px;border-radius:50%;background:var(--panel);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;color:var(--acc)}
-.card b{font-size:.95em;line-height:1.35;word-break:break-word}
+.card b{font-size:.85em;line-height:1.35;word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .card small{color:var(--muted);font-size:.78em}
-.card img{width:64px;height:64px;max-width:64px;max-height:64px;object-fit:contain;border-radius:12px;background:var(--panel);flex:0 0 auto}
+.card img{width:44px;height:44px;max-width:44px;max-height:44px;object-fit:contain;border-radius:12px;background:var(--panel);flex:0 0 auto}
 .posters .card{padding:0;overflow:hidden;justify-content:flex-start;min-height:0;text-align:right}
 .posters .card img{width:100%;height:auto;max-width:none;max-height:none;aspect-ratio:2/3;object-fit:cover;border-radius:0}
-.posters .card .pBody{padding:10px;width:100%}
+.posters .card .pBody{padding:6px 7px;width:100%}
 .posters .card .ini{margin:24px auto}
 .moreBtn{display:block;margin:18px auto;padding:12px 34px;border-radius:999px;background:var(--acc);color:var(--accTxt);font-weight:800}
 .empty,.status{color:var(--muted);text-align:center;padding:18px}
 .overlay{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:16px}
 .detailCard{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:20px;max-width:860px;width:100%;max-height:92vh;overflow:auto;display:flex;gap:16px;padding:18px}
 .detailCard.small{max-width:560px}
-#detailPoster{width:190px;border-radius:14px;object-fit:cover;align-self:flex-start}
-@media(max-width:640px){.detailCard{flex-direction:column}#detailPoster{width:140px}}
+#detailPoster{width:145px;border-radius:10px;object-fit:cover;align-self:flex-start}
+@media(max-width:640px){.detailCard{flex-direction:column}#detailPoster{width:100px}}
 .detailBody{flex:1;min-width:0}
 .muted{color:var(--muted)}
 .closeBtn{position:absolute;top:10px;inset-inline-end:10px;width:42px;height:42px;border-radius:50%;background:var(--card);border:1px solid var(--line);z-index:2}
@@ -139,9 +139,12 @@ body[data-view="tv"] #playerTitle{font-size:1.2em}
 .histHead h3{margin:0;font-size:1.1em}
 .histList{display:flex;flex-direction:column;gap:8px}
 .histItem{display:flex;align-items:center;gap:12px;width:100%;text-align:right;padding:10px;border-radius:12px;background:var(--card);border:1px solid var(--line)}
-.histItem img,.histIcon{width:52px;height:68px;max-width:52px;max-height:68px;border-radius:10px;object-fit:cover;background:var(--panel);flex:0 0 auto;display:flex;align-items:center;justify-content:center;font-size:28px}
+.histItem img,.histIcon{width:40px;height:54px;max-width:40px;max-height:54px;border-radius:10px;object-fit:cover;background:var(--panel);flex:0 0 auto;display:flex;align-items:center;justify-content:center;font-size:28px}
 .histText{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
 .histText b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.98em}
 .histText small{color:var(--muted);font-size:.78em}
 .histBar{display:block;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
 .histBar u{display:block;height:100%;background:var(--acc);text-decoration:none}
+
+.posters .card .pBody{min-width:0;min-height:64px}.posters .card b{min-height:2.7em}.card small{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@supports not (aspect-ratio:2/3){.posters .card img{height:150px}body[data-view="tv"] .posters .card img{height:225px}}

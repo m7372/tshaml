@@ -32,7 +32,7 @@ public final class Extractor {
 
     private static String cleanUrl(String u) {
         if (u == null) return "";
-        return u.trim().replace("\\/", "/").replace(" ", "%20").replace("\t", "%20");
+        return htmlUnescape(u).trim().replace("\\/", "/").replace(" ", "%20").replace("\t", "%20");
     }
 
     private static String encodeNonAscii(String raw) {
@@ -54,14 +54,8 @@ public final class Extractor {
 
     private static String absolute(String base, String u) {
         u = cleanUrl(u);
-        if (u.startsWith("//")) return "https:" + u;
-        if (u.startsWith("/")) {
-            try {
-                URI b = new URI(base);
-                return b.getScheme() + "://" + b.getHost() + u;
-            } catch (Exception e) { return u; }
-        }
-        return u;
+        try { return Core.resolve(base, u); }
+        catch (Exception e) { return u; }
     }
 
     private static String htmlUnescape(String s) {

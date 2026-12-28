@@ -19,21 +19,20 @@ import java.util.regex.Pattern;
 
 /**
  * الأميري شامل = محتوى A2 فقط (احمد ال علي TV).
- * يجلب صفحات index.php مباشرة من A2 عند التشغيل مع كاش 10 أيام،
+ * يجلب صفحات index.php مباشرة من A2 عند التشغيل مع كاش 5 أيام،
  * حتى تكون الباقات والقنوات والأفلام محدثة من مصدرها.
  */
 public final class A2 {
     public static final String BASE = "https://jefytey7556.optikl.ink/A2/index.php";
-    public static final long CACHE_MS = 10L * 24 * 3600 * 1000;
+    public static final long CACHE_MS = 5L * 24 * 3600 * 1000;
 
     public static final String[][] PACKAGES = {
             {"genral", "جنرال TV"}, {"tod", "TOD"}, {"ostora", "الأسطورة"},
-            {"aymane", "ايمن TV"}, {"drama", "دراما لايف"}, {"sham", "الشام TV"}
+            {"aymane", "ايمن TV"}
     };
     public static final String[][] SERVERS = {
-            {"myseed", "ماي سيد"}, {"akwam", "أكوام"}, {"ahwak", "أهواك TV"},
-            {"topcineema", "توب سينما"}, {"laroza", "لاروزا"}, {"aylol", "أيلول"},
-            {"cimaaclub", "سيما كلوب"}, {"mycima", "ماي سيما"}, {"cimalight", "سيما لايت"}
+            {"myseed", "ماي سيد"}, {"akwam", "أكوام"},
+            {"topcineema", "توب سينما"}, {"laroza", "لاروزا"}, {"aylol", "أيلول"}
     };
     /** أقسام الأسطورة الخاصة بالترفيه: أفلام/مسلسلات/مسرحيات/أنمي — تظهر في الترفيه لا المباشر. */
     public static final Set<String> OSTORA_ENT_CATS = new HashSet<>();
@@ -64,9 +63,11 @@ public final class A2 {
         return p;
     }
 
-    /** جلب صفحة A2 مع كاش 10 أيام؛ عند فشل الشبكة يرجع للكاش القديم إن وجد. */
+    /** جلب صفحة A2 مع كاش 5 أيام؛ عند فشل الشبكة يرجع للكاش القديم إن وجد. */
     public static String page(String query, boolean force) throws Exception {
         String url = BASE + "?" + query;
+        boolean detail = query.contains("&ch=") || query.contains("&u=");
+        if (detail) return Api.fetch(url, null);
         File f = dir == null ? null : new File(dir, md5(url));
         if (!force && f != null && f.exists()
                 && System.currentTimeMillis() - f.lastModified() < CACHE_MS) {
@@ -279,7 +280,7 @@ public final class A2 {
             if (curKey.contains("روابط التشغيل المباشرة")) {
                 java.util.List<String[]> parts = expandUrl(v);
                 if (parts.isEmpty() && v.startsWith("http")) direct.put(v);
-                for (String[] pr : parts) direct.put(pr[0]);
+                for (String[] pr : parts) direct.put(pr[0] + (pr[1].isEmpty() ? "" : "<<R>>" + pr[1]));
             } else if (curKey.contains("روابط مشغّلات") || curKey.contains("مشاهدة")) {
                 for (String line : v.split("[\\r\\n\\s]+")) {
                     line = line.trim();
